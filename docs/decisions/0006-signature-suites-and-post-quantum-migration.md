@@ -219,7 +219,8 @@ newline) and canonical JSON (Apple and Linux JSON encoders can produce different
   [wevo#158](https://www.github.com/h1d3mun3/wevo/pull/158)
   ([wevo#150](https://www.github.com/h1d3mun3/wevo/issues/150)). All of the client's
   post-quantum work, including that check, ships in one release, so builds released before
-  it still do not have it and report an invalid signature instead of asking for an update.
+  it still do not have it: 3.0.0, for example, does not import a new-suite propose and
+  shows no message, only logging the failure.
 - Records grow from about 1 KB to tens of KB (two keys of 2.6 KB and 4.4 KB per
   signature). A batch of 500 such records is far above the 1 MB request limit of
   `POST /v1/sync/proposes/batch`, and the 30-second per-peer sync budget should be
