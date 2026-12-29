@@ -50,7 +50,7 @@ dissolved                       parted
 
 ### 必要環境
 
-- Swift 6.0 以降
+- Swift 6.1 以降
 - PostgreSQL 12+（本番環境）
 - Docker & Docker Compose（任意、ローカルPostgreSQL用）
 
