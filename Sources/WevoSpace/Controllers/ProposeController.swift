@@ -99,6 +99,10 @@ struct ProposeController: RouteCollection {
             throw Abort(.badRequest, reason: "Invalid counterparty public key (expected P-256 JWK)")
         }
 
+        guard TimestampFormat.isValid(input.createdAt) else {
+            throw Abort(.badRequest, reason: "Invalid createdAt format (expected ISO 8601 date-time with time zone)")
+        }
+
         // Duplicate check
         if try await Propose.find(proposeId, on: req.db) != nil {
             throw Abort(.conflict, reason: "A Propose with the same ID already exists")

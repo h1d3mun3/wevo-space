@@ -317,6 +317,17 @@ actor SyncService {
             return
         }
 
+        // Same input rules as the public create path.
+        let counterpartyKeys = incoming.counterparties.map { $0.publicKey }
+        guard !counterpartyKeys.isEmpty, Set(counterpartyKeys).count == counterpartyKeys.count else {
+            logger.warning("[Sync] propose \(idStr): counterparties must be non-empty and distinct — skipped")
+            return
+        }
+        guard TimestampFormat.isValid(incoming.createdAt) else {
+            logger.warning("[Sync] propose \(idStr): invalid createdAt format — skipped")
+            return
+        }
+
         // Only accept signature schemes this build actually understands. Otherwise the
         // peer-supplied signatureVersion would be stored unvalidated and the record verified
         // against the wrong message format.
@@ -326,7 +337,7 @@ actor SyncService {
         }
 
         // Verify creation signature before persisting anything
-        let sortedKeys = incoming.counterparties.map { $0.publicKey }.sorted().joined()
+        let sortedKeys = counterpartyKeys.sorted().joined()
         let createMsg = "proposed.\(idStr)\(hash)\(creatorKey)\(sortedKeys)\(incoming.createdAt)"
         guard verifier.verify(signature: incoming.creatorSignature, message: createMsg, publicKey: creatorKey) else {
             logger.warning("[Sync] propose \(idStr): invalid creatorSignature — skipped")

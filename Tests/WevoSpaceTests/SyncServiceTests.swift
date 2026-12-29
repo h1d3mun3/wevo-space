@@ -561,4 +561,61 @@ struct SyncServiceTests {
             #expect(count == 0)
         }
     }
+
+    // MARK: - Input Validation Tests
+
+    private func makeCreationRecord(
+        id: UUID = UUID(),
+        counterparties: [String] = ["cp-jwk"],
+        createdAt: String = "2026-01-01T00:00:00Z"
+    ) throws -> ProposeResponse {
+        let object: [String: Any] = [
+            "id": id.uuidString,
+            "contentHash": "test-hash",
+            "creatorPublicKey": "creator-jwk",
+            "creatorSignature": "creator-sig",
+            "counterparties": counterparties.map { ["publicKey": $0] },
+            "status": "proposed",
+            "signatureVersion": 1,
+            "createdAt": createdAt,
+        ]
+        let data = try JSONSerialization.data(withJSONObject: object)
+        return try JSONDecoder().decode(ProposeResponse.self, from: data)
+    }
+
+    private func upsert(_ record: ProposeResponse, on app: Application) async throws {
+        try await SyncService.upsertPropose(record, on: app.db, logger: app.logger, verifier: AcceptAllVerifier())
+    }
+
+    @Test("Does not create a record with a malformed createdAt", arguments: TimestampSamples.rejected)
+    func testSkipsMalformedCreatedAt(createdAt: String) async throws {
+        try await withApp { app in
+            try await upsert(try makeCreationRecord(createdAt: createdAt), on: app)
+
+            let dbCount = try await Propose.query(on: app.db).count()
+            #expect(dbCount == 0)
+        }
+    }
+
+    @Test("Creates a record with a well-formed createdAt", arguments: TimestampSamples.accepted)
+    func testAcceptsWellFormedCreatedAt(createdAt: String) async throws {
+        try await withApp { app in
+            let id = UUID()
+            try await upsert(try makeCreationRecord(id: id, createdAt: createdAt), on: app)
+
+            let propose = try await Propose.find(id, on: app.db)
+            #expect(propose?.createdAt == createdAt)
+        }
+    }
+
+    @Test("Does not create a record with no counterparties or repeated counterparties",
+          arguments: [[], ["cp-jwk", "cp-jwk"]] as [[String]])
+    func testSkipsInvalidCounterpartyList(counterparties: [String]) async throws {
+        try await withApp { app in
+            try await upsert(try makeCreationRecord(counterparties: counterparties), on: app)
+
+            let dbCount = try await Propose.query(on: app.db).count()
+            #expect(dbCount == 0)
+        }
+    }
 }
