@@ -71,7 +71,9 @@ v1 is frozen: its signed bytes do not change. These are addressed in v2.
 - **Both participants of a propose use the same suite.** A mixed propose is rejected, both
   on client writes and on peer sync.
 - **The creator cannot be one of the counterparties.** Such a propose is rejected, both on
-  client writes and on peer sync.
+  client writes and on peer sync. The server starts rejecting it only after a client release
+  that prevents it has shipped
+  ([wevo#161](https://www.github.com/h1d3mun3/wevo/issues/161)).
 - There is no bridging between old and new identities (no cross-signing or key
   succession), and users do not choose per-suite trust levels in this work.
 
