@@ -141,9 +141,9 @@ struct SyncControllerTests {
     private func makePropose(
         id: UUID = UUID(),
         contentHash: String = "hash-abc",
-        creatorJWK: String = "creator-jwk",
+        creatorJWK: String = PublicKeySamples.creator,
         creatorSig: String = "creator-sig",
-        counterpartyJWK: String = "cp-jwk",
+        counterpartyJWK: String = PublicKeySamples.counterparty,
         signSignature: String? = nil,
         signTimestamp: String? = nil,
         honorCreatorSignature: String? = nil,

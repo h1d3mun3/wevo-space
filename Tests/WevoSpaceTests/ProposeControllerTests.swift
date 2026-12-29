@@ -284,6 +284,67 @@ struct ProposeControllerTests {
         }
     }
 
+    @Test("createdAt must be a full ISO 8601 date-time", arguments: TimestampSamples.rejected)
+    func createProposeWithMalformedCreatedAt(createdAt: String) async throws {
+        try await withApp { app in
+            let proposeId = UUID()
+            let creator = KeyPair()
+            let counterparty = KeyPair()
+            // Correctly signed, so the format is the only reason to reject.
+            let message = "proposed." + proposeId.uuidString + "test-hash" + creator.publicKeyBase64 + counterparty.publicKeyBase64 + createdAt
+            let input = CreateProposeInput(
+                proposeId: proposeId.uuidString,
+                contentHash: "test-hash",
+                creatorPublicKey: creator.publicKeyBase64,
+                creatorSignature: try creator.sign(message),
+                counterpartyPublicKeys: [counterparty.publicKeyBase64],
+                createdAt: createdAt
+            )
+
+            try await app.testing().test(.POST, "v1/proposes", beforeRequest: { req in
+                try req.content.encode(input)
+            }, afterResponse: { res async throws in
+                #expect(res.status == .badRequest)
+                let propose = try await Propose.find(proposeId, on: app.db)
+                #expect(propose == nil)
+            })
+        }
+    }
+
+    @Test("Well-formed createdAt variants are accepted", arguments: TimestampSamples.accepted)
+    func createProposeWithWellFormedCreatedAt(createdAt: String) async throws {
+        try await withApp { app in
+            let created = try await createPropose(app: app, createdAt: createdAt)
+            let propose = try await Propose.find(created.proposeId, on: app.db)
+            #expect(propose?.createdAt == createdAt)
+        }
+    }
+
+    @Test("Malformed public keys are rejected", arguments: PublicKeySamples.malformed)
+    func createProposeWithMalformedPublicKey(key: String) async throws {
+        try await withApp { app in
+            let valid = KeyPair().publicKeyBase64
+            for (creator, counterparty) in [(key, valid), (valid, key)] {
+                let input = CreateProposeInput(
+                    proposeId: UUID().uuidString,
+                    contentHash: "test-hash",
+                    creatorPublicKey: creator,
+                    creatorSignature: "signature",
+                    counterpartyPublicKeys: [counterparty],
+                    createdAt: "2026-01-01T00:00:00Z"
+                )
+
+                try await app.testing().test(.POST, "v1/proposes", beforeRequest: { req in
+                    try req.content.encode(input)
+                }, afterResponse: { res async throws in
+                    #expect(res.status == .badRequest)
+                })
+            }
+            let count = try await Propose.query(on: app.db).count()
+            #expect(count == 0)
+        }
+    }
+
     @Test("Empty counterpartyPublicKeys returns an error")
     func createProposeWithEmptyCounterpartiesReturnsBadRequest() async throws {
         try await withApp { app in

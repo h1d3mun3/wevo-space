@@ -77,9 +77,9 @@ struct SyncServiceTests {
         {
             "id": "\(id.uuidString)",
             "contentHash": "test-hash",
-            "creatorPublicKey": "creator-jwk",
+            "creatorPublicKey": \(PublicKeySamples.jsonString(PublicKeySamples.creator)),
             "creatorSignature": "creator-sig",
-            "counterparties": [{"publicKey": "cp-jwk"}],
+            "counterparties": [{"publicKey": \(PublicKeySamples.jsonString(PublicKeySamples.counterparty))}],
             "status": "proposed",
             "signatureVersion": 1,
             "createdAt": "2026-01-01T00:00:00Z"
@@ -93,9 +93,9 @@ struct SyncServiceTests {
         {
             "id": "\(id.uuidString)",
             "contentHash": "test-hash",
-            "creatorPublicKey": "creator-jwk",
+            "creatorPublicKey": \(PublicKeySamples.jsonString(PublicKeySamples.creator)),
             "creatorSignature": "creator-sig",
-            "counterparties": [{"publicKey": "cp-jwk"}],
+            "counterparties": [{"publicKey": \(PublicKeySamples.jsonString(PublicKeySamples.counterparty))}],
             "status": "proposed",
             "signatureVersion": 1,
             "createdAt": "2026-01-01T00:00:00Z",
@@ -322,9 +322,9 @@ struct SyncServiceTests {
             {
                 "id": "\(id.uuidString)",
                 "contentHash": "test-hash",
-                "creatorPublicKey": "creator-jwk",
+                "creatorPublicKey": \(PublicKeySamples.jsonString(PublicKeySamples.creator)),
                 "creatorSignature": "creator-sig",
-                "counterparties": [{"publicKey": "cp-jwk", "signSignature": "bad-sig", "signTimestamp": "2026-01-02T00:00:00Z"}],
+                "counterparties": [{"publicKey": \(PublicKeySamples.jsonString(PublicKeySamples.counterparty)), "signSignature": "bad-sig", "signTimestamp": "2026-01-02T00:00:00Z"}],
                 "status": "proposed",
                 "signatureVersion": 1,
                 "createdAt": "2026-01-01T00:00:00Z"
@@ -349,9 +349,9 @@ struct SyncServiceTests {
             {
                 "id": "\(id.uuidString)",
                 "contentHash": "test-hash",
-                "creatorPublicKey": "creator-jwk",
+                "creatorPublicKey": \(PublicKeySamples.jsonString(PublicKeySamples.creator)),
                 "creatorSignature": "creator-sig",
-                "counterparties": [{"publicKey": "cp-jwk", "signSignature": "valid-sig", "signTimestamp": "2026-01-02T00:00:00Z"}],
+                "counterparties": [{"publicKey": \(PublicKeySamples.jsonString(PublicKeySamples.counterparty)), "signSignature": "valid-sig", "signTimestamp": "2026-01-02T00:00:00Z"}],
                 "status": "signed",
                 "signatureVersion": 1,
                 "createdAt": "2026-01-01T00:00:00Z"
@@ -434,7 +434,7 @@ struct SyncServiceTests {
     func testUnknownCounterpartyRejectedOnMerge() async throws {
         try await withApp { app in
             let id = UUID()
-            let base = try makeProposeResponse(id: id)  // counterparties: [cp-jwk]
+            let base = try makeProposeResponse(id: id)  // one counterparty
             try await SyncService.upsertPropose(base, on: app.db, logger: app.logger, verifier: AcceptAllVerifier())
 
             // Peer injects an EXTRA attacker-owned counterparty carrying a valid self part signature.
@@ -442,11 +442,11 @@ struct SyncServiceTests {
             {
                 "id": "\(id.uuidString)",
                 "contentHash": "test-hash",
-                "creatorPublicKey": "creator-jwk",
+                "creatorPublicKey": \(PublicKeySamples.jsonString(PublicKeySamples.creator)),
                 "creatorSignature": "creator-sig",
                 "counterparties": [
-                    {"publicKey": "cp-jwk"},
-                    {"publicKey": "attacker-jwk", "partSignature": "sig", "partTimestamp": "2026-06-01T00:00:00Z"}
+                    {"publicKey": \(PublicKeySamples.jsonString(PublicKeySamples.counterparty))},
+                    {"publicKey": \(PublicKeySamples.jsonString(PublicKeySamples.other)), "partSignature": "sig", "partTimestamp": "2026-06-01T00:00:00Z"}
                 ],
                 "status": "proposed",
                 "signatureVersion": 1,
@@ -457,7 +457,7 @@ struct SyncServiceTests {
             try await SyncService.upsertPropose(withPhantom, on: app.db, logger: app.logger, verifier: AcceptAllVerifier())
 
             // The unauthorized counterparty must not be persisted and must not force .parted.
-            let attacker = try await ProposeCounterparty.query(on: app.db).filter(\.$publicKey == "attacker-jwk").first()
+            let attacker = try await ProposeCounterparty.query(on: app.db).filter(\.$publicKey == PublicKeySamples.other).first()
             #expect(attacker == nil)
             #expect(try await ProposeCounterparty.query(on: app.db).count() == 1)
             let stored = try await Propose.query(on: app.db).filter(\.$id == id).first()
@@ -474,9 +474,9 @@ struct SyncServiceTests {
             {
                 "id": "\(id.uuidString)",
                 "contentHash": "test-hash",
-                "creatorPublicKey": "creator-jwk",
+                "creatorPublicKey": \(PublicKeySamples.jsonString(PublicKeySamples.creator)),
                 "creatorSignature": "creator-sig",
-                "counterparties": [{"publicKey": "cp-jwk", "signSignature": "s", "signTimestamp": "2026-01-01T00:00:00Z", "honorSignature": "h", "honorTimestamp": "2026-01-02T00:00:00Z"}],
+                "counterparties": [{"publicKey": \(PublicKeySamples.jsonString(PublicKeySamples.counterparty)), "signSignature": "s", "signTimestamp": "2026-01-01T00:00:00Z", "honorSignature": "h", "honorTimestamp": "2026-01-02T00:00:00Z"}],
                 "honorCreatorSignature": "hc",
                 "honorCreatorTimestamp": "2026-01-02T00:00:00Z",
                 "status": "honored",
@@ -494,9 +494,9 @@ struct SyncServiceTests {
             {
                 "id": "\(id.uuidString)",
                 "contentHash": "test-hash",
-                "creatorPublicKey": "creator-jwk",
+                "creatorPublicKey": \(PublicKeySamples.jsonString(PublicKeySamples.creator)),
                 "creatorSignature": "creator-sig",
-                "counterparties": [{"publicKey": "cp-jwk"}, {"publicKey": "phantom-jwk"}],
+                "counterparties": [{"publicKey": \(PublicKeySamples.jsonString(PublicKeySamples.counterparty))}, {"publicKey": \(PublicKeySamples.jsonString(PublicKeySamples.another))}],
                 "status": "proposed",
                 "signatureVersion": 1,
                 "createdAt": "2026-01-01T00:00:00Z"
@@ -507,7 +507,7 @@ struct SyncServiceTests {
 
             let stored = try await Propose.query(on: app.db).filter(\.$id == id).first()
             #expect(stored?.status == ProposeStatus.honored.rawValue)  // still honored
-            let phantomCP = try await ProposeCounterparty.query(on: app.db).filter(\.$publicKey == "phantom-jwk").first()
+            let phantomCP = try await ProposeCounterparty.query(on: app.db).filter(\.$publicKey == PublicKeySamples.another).first()
             #expect(phantomCP == nil)
         }
     }
@@ -544,9 +544,9 @@ struct SyncServiceTests {
             {
                 "id": "\(id.uuidString)",
                 "contentHash": "test-hash",
-                "creatorPublicKey": "creator-jwk",
+                "creatorPublicKey": \(PublicKeySamples.jsonString(PublicKeySamples.creator)),
                 "creatorSignature": "creator-sig",
-                "counterparties": [{"publicKey": "cp-jwk"}],
+                "counterparties": [{"publicKey": \(PublicKeySamples.jsonString(PublicKeySamples.counterparty))}],
                 "status": "proposed",
                 "signatureVersion": 2,
                 "createdAt": "2026-01-01T00:00:00Z"
@@ -559,6 +559,84 @@ struct SyncServiceTests {
 
             let count = try await Propose.query(on: app.db).count()
             #expect(count == 0)
+        }
+    }
+
+    // MARK: - Input Validation Tests
+
+    private func makeCreationRecord(
+        id: UUID = UUID(),
+        creator: String = PublicKeySamples.creator,
+        counterparties: [String] = [PublicKeySamples.counterparty],
+        createdAt: String = "2026-01-01T00:00:00Z"
+    ) throws -> ProposeResponse {
+        let object: [String: Any] = [
+            "id": id.uuidString,
+            "contentHash": "test-hash",
+            "creatorPublicKey": creator,
+            "creatorSignature": "creator-sig",
+            "counterparties": counterparties.map { ["publicKey": $0] },
+            "status": "proposed",
+            "signatureVersion": 1,
+            "createdAt": createdAt,
+        ]
+        let data = try JSONSerialization.data(withJSONObject: object)
+        return try JSONDecoder().decode(ProposeResponse.self, from: data)
+    }
+
+    private func upsert(_ record: ProposeResponse, on app: Application) async throws {
+        try await SyncService.upsertPropose(record, on: app.db, logger: app.logger, verifier: AcceptAllVerifier())
+    }
+
+    @Test("Does not create a record with a malformed createdAt", arguments: TimestampSamples.rejected)
+    func testSkipsMalformedCreatedAt(createdAt: String) async throws {
+        try await withApp { app in
+            try await upsert(try makeCreationRecord(createdAt: createdAt), on: app)
+
+            let dbCount = try await Propose.query(on: app.db).count()
+            #expect(dbCount == 0)
+        }
+    }
+
+    @Test("Creates a record with a well-formed createdAt", arguments: TimestampSamples.accepted)
+    func testAcceptsWellFormedCreatedAt(createdAt: String) async throws {
+        try await withApp { app in
+            let id = UUID()
+            try await upsert(try makeCreationRecord(id: id, createdAt: createdAt), on: app)
+
+            let propose = try await Propose.find(id, on: app.db)
+            #expect(propose?.createdAt == createdAt)
+        }
+    }
+
+    @Test("Does not create a record with no counterparties or repeated counterparties",
+          arguments: [[], [PublicKeySamples.counterparty, PublicKeySamples.counterparty]] as [[String]])
+    func testSkipsInvalidCounterpartyList(counterparties: [String]) async throws {
+        try await withApp { app in
+            try await upsert(try makeCreationRecord(counterparties: counterparties), on: app)
+
+            let dbCount = try await Propose.query(on: app.db).count()
+            #expect(dbCount == 0)
+        }
+    }
+
+    @Test("Does not create a record with a malformed creator key", arguments: PublicKeySamples.malformed)
+    func testSkipsMalformedCreatorKey(key: String) async throws {
+        try await withApp { app in
+            try await upsert(try makeCreationRecord(creator: key), on: app)
+
+            let dbCount = try await Propose.query(on: app.db).count()
+            #expect(dbCount == 0)
+        }
+    }
+
+    @Test("Does not create a record with a malformed counterparty key", arguments: PublicKeySamples.malformed)
+    func testSkipsMalformedCounterpartyKey(key: String) async throws {
+        try await withApp { app in
+            try await upsert(try makeCreationRecord(counterparties: [PublicKeySamples.counterparty, key]), on: app)
+
+            let dbCount = try await Propose.query(on: app.db).count()
+            #expect(dbCount == 0)
         }
     }
 }
