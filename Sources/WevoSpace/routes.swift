@@ -27,7 +27,7 @@ func routes(_ app: Application) throws {
     app.get("info") { req async -> InfoResponse in
         return InfoResponse(
             protocolName: "wevo",
-            version: "2.0.0",
+            version: "2.0.1",
             peers: app.syncService?.peers ?? []
         )
     }
