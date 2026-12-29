@@ -137,7 +137,7 @@ The standard remedy (RFC 3161 trusted timestamp authority) would introduce an ex
 
 ### Prerequisites
 
-- Swift 6.0 or later
+- Swift 6.1 or later
 - SQLite (development, no configuration needed) or PostgreSQL 12+ (production)
 
 ### Run Locally
@@ -344,7 +344,7 @@ dissolved           parted
 
 ### 前提条件
 
-- Swift 6.0 以降
+- Swift 6.1 以降
 - SQLite（開発用、設定不要）または PostgreSQL 12+（本番用）
 
 ### ローカルで実行
