@@ -320,6 +320,31 @@ struct ProposeControllerTests {
         }
     }
 
+    @Test("Malformed public keys are rejected", arguments: PublicKeySamples.malformed)
+    func createProposeWithMalformedPublicKey(key: String) async throws {
+        try await withApp { app in
+            let valid = KeyPair().publicKeyBase64
+            for (creator, counterparty) in [(key, valid), (valid, key)] {
+                let input = CreateProposeInput(
+                    proposeId: UUID().uuidString,
+                    contentHash: "test-hash",
+                    creatorPublicKey: creator,
+                    creatorSignature: "signature",
+                    counterpartyPublicKeys: [counterparty],
+                    createdAt: "2026-01-01T00:00:00Z"
+                )
+
+                try await app.testing().test(.POST, "v1/proposes", beforeRequest: { req in
+                    try req.content.encode(input)
+                }, afterResponse: { res async throws in
+                    #expect(res.status == .badRequest)
+                })
+            }
+            let count = try await Propose.query(on: app.db).count()
+            #expect(count == 0)
+        }
+    }
+
     @Test("Empty counterpartyPublicKeys returns an error")
     func createProposeWithEmptyCounterpartiesReturnsBadRequest() async throws {
         try await withApp { app in

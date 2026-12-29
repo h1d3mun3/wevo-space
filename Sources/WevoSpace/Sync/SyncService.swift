@@ -323,6 +323,10 @@ actor SyncService {
             logger.warning("[Sync] propose \(idStr): counterparties must be non-empty and distinct — skipped")
             return
         }
+        guard ([creatorKey] + counterpartyKeys).allSatisfy(ProposeController.isValidJWK) else {
+            logger.warning("[Sync] propose \(idStr): invalid public key format — skipped")
+            return
+        }
         guard TimestampFormat.isValid(incoming.createdAt) else {
             logger.warning("[Sync] propose \(idStr): invalid createdAt format — skipped")
             return
