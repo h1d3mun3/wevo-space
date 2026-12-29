@@ -43,7 +43,7 @@ no status response, and the sync endpoints use a bearer secret.
 
 ### Weaknesses in v1
 
-These were found by reading the code. None has been reproduced in a test.
+These were found by reading the code.
 
 1. **No field boundaries.** Fields are concatenated with nothing between them.
 2. **`signatureVersion` is not signed** (Decision 0005).
