@@ -153,9 +153,9 @@ databases:
 
 ```bash
 # Swift インストール
-wget https://download.swift.org/swift-6.0-release/ubuntu2204/swift-6.0-RELEASE/swift-6.0-RELEASE-ubuntu22.04.tar.gz
-tar xzf swift-6.0-RELEASE-ubuntu22.04.tar.gz
-sudo mv swift-6.0-RELEASE-ubuntu22.04 /usr/share/swift
+wget https://download.swift.org/swift-6.1-release/ubuntu2204/swift-6.1-RELEASE/swift-6.1-RELEASE-ubuntu22.04.tar.gz
+tar xzf swift-6.1-RELEASE-ubuntu22.04.tar.gz
+sudo mv swift-6.1-RELEASE-ubuntu22.04 /usr/share/swift
 echo 'export PATH=/usr/share/swift/usr/bin:$PATH' >> ~/.bashrc
 source ~/.bashrc
 
@@ -287,7 +287,7 @@ sudo systemctl status certbot.timer
 
 ```dockerfile
 # ビルドステージ
-FROM swift:6.0 as build
+FROM swift:6.1 as build
 
 WORKDIR /build
 
@@ -302,7 +302,7 @@ COPY . .
 RUN swift build -c release
 
 # 実行ステージ
-FROM swift:6.0-slim
+FROM swift:6.1-slim
 
 WORKDIR /app
 
