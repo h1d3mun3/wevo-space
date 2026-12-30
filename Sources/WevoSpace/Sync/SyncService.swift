@@ -87,21 +87,23 @@ actor SyncService {
                 for propose in page {
                     try await SyncService.upsertPropose(propose, on: app.db, logger: app.logger, verifier: self.verifier)
                     if let u = propose.updatedAt, maxUpdatedAt == nil || u > maxUpdatedAt! { maxUpdatedAt = u }
+                    totalMerged += 1
                 }
-                totalMerged += page.count
                 pages += 1
                 // If fewer results than page size, we've reached the last page
                 if page.count < pageSize { drained = true; break }
                 offset += pageSize
             }
         } catch {
-            // Peer unreachable or returned invalid data — skip and retry next cycle
-            app.logger.warning("[Sync] \(peerURL) skipped: \(error)")
-            return
+            // Cancelled on shutdown: the database may already be gone.
+            if Task.isCancelled { return }
+            // Peer unreachable, rate limited or returned invalid data. Records merged before the
+            // error still count, so the next cycle resumes from them.
+            app.logger.warning("[Sync] \(peerURL) stopped after \(totalMerged) propose(s): \(error)")
         }
 
         // Advance the checkpoint. On a full drain, use the pull start time (so proposes created
-        // during this pull are picked up next cycle). On an early break (hit the page/time cap),
+        // during this pull are picked up next cycle). On an early stop (page/time cap or an error),
         // advance only to the newest record we actually processed — clamped to the start time so
         // a peer cannot future-date `updatedAt` to make us skip ahead — so the remainder is
         // resumed next cycle without being skipped and without re-pulling from scratch.
@@ -111,7 +113,8 @@ actor SyncService {
         } else if let m = maxUpdatedAt {
             newCheckpoint = min(m, syncStartedAt)
         } else {
-            newCheckpoint = checkpoint?.lastSyncAt ?? syncStartedAt
+            // Nothing was processed. Saving the start time here would skip everything on the peer.
+            return
         }
         do {
             if let existing = checkpoint {
