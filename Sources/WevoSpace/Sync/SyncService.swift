@@ -15,6 +15,13 @@ actor SyncService {
     private let maxPagesPerCycle: Int
     private let maxSecondsPerPeer: TimeInterval
 
+    /// Every pull starts this long before the checkpoint, to handle clock skew and records that
+    /// become visible on the peer a little after their updatedAt.
+    private static let checkpointRewind: TimeInterval = 60
+    /// After an early stop, the next pull starts this long before the newest processed record.
+    /// The peer sends updatedAt in whole seconds, so records of that same second may remain.
+    private static let resumeOverlap: TimeInterval = 2
+
     init(app: Application, peers: [String], syncSecret: String?, verifier: any SignatureVerifier = SuiteSignatureVerifier(),
          pageSize: Int = 500, maxPagesPerCycle: Int = 200, maxSecondsPerPeer: TimeInterval = 30) {
         self.app = app
@@ -49,7 +56,7 @@ actor SyncService {
     private func pullFromPeer(_ peerURL: String) async {
         let syncStartedAt = Date()
 
-        // Load last checkpoint from DB; buffer by 1 minute to handle clock skew
+        // Load last checkpoint from DB
         let checkpoint: SyncCheckpoint?
         do {
             checkpoint = try await SyncCheckpoint.query(on: app.db)
@@ -59,7 +66,7 @@ actor SyncService {
             app.logger.error("[Sync] \(peerURL): failed to load checkpoint — \(error)")
             return
         }
-        let after = checkpoint?.lastSyncAt.addingTimeInterval(-60)
+        let after = checkpoint?.lastSyncAt.addingTimeInterval(-Self.checkpointRewind)
 
         var offset = 0
         var totalMerged = 0
@@ -104,14 +111,19 @@ actor SyncService {
 
         // Advance the checkpoint. On a full drain, use the pull start time (so proposes created
         // during this pull are picked up next cycle). On an early stop (page/time cap or an error),
-        // advance only to the newest record we actually processed — clamped to the start time so
-        // a peer cannot future-date `updatedAt` to make us skip ahead — so the remainder is
-        // resumed next cycle without being skipped and without re-pulling from scratch.
+        // resume just before the newest record we actually processed. The rewind is added back
+        // because the next pull subtracts it: it could be longer than the range this cycle covered,
+        // and then every cycle would repeat the same range.
+        // Clamped to the start time, so that a peer cannot future-date `updatedAt` to make us skip
+        // ahead, and so that the last minute is still read again. Never moves back: a
+        // stored checkpoint relies on the rewind, and everything up to that long before it is
+        // already processed.
         let newCheckpoint: Date
         if drained {
             newCheckpoint = syncStartedAt
         } else if let m = maxUpdatedAt {
-            newCheckpoint = min(m, syncStartedAt)
+            let resumeAt = m.addingTimeInterval(Self.checkpointRewind - Self.resumeOverlap)
+            newCheckpoint = min(max(resumeAt, checkpoint?.lastSyncAt ?? resumeAt), syncStartedAt)
         } else {
             // Nothing was processed. Saving the start time here would skip everything on the peer.
             return

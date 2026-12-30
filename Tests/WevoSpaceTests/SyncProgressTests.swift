@@ -40,7 +40,7 @@ struct SyncProgressTests {
     /// Answers like GET /v1/sync/proposes: strictly after `after`, sorted by updatedAt, and with
     /// both `after` and the returned updatedAt cut to whole seconds, as they are on the wire.
     private actor SimulatedPeer: SyncPeerFetching {
-        private let records: [(id: UUID, updatedAt: Date)]
+        private var records: [(id: UUID, updatedAt: Date)]
         /// Requests answered before the peer starts to fail; nil means it never fails.
         private var remainingRequests: Int?
         private var cancelsPullOnFailure = false
@@ -55,6 +55,8 @@ struct SyncProgressTests {
 
         /// Cancels the pulling task when a request fails, as the scheduler does on shutdown.
         func cancelPullOnFailure() { cancelsPullOnFailure = true }
+
+        func add(updatedAt: Date) { records.append((UUID(), updatedAt)) }
 
         func fetchProposes(from peerURL: String, after: Date?, limit: Int, offset: Int) async throws -> [ProposeResponse] {
             if let remaining = remainingRequests {
@@ -101,10 +103,10 @@ struct SyncProgressTests {
         (0..<count).map { start.addingTimeInterval(Double($0) * interval) }
     }
 
-    private func makeService(_ app: Application, peer: SimulatedPeer) -> SyncService {
+    private func makeService(_ app: Application, peer: SimulatedPeer, maxPages: Int = 200) -> SyncService {
         SyncService(
             app: app, peers: ["https://node-b.example.com"], syncSecret: nil,
-            peerClient: peer, verifier: AcceptAllVerifier(), pageSize: 10
+            peerClient: peer, verifier: AcceptAllVerifier(), pageSize: 10, maxPagesPerCycle: maxPages
         )
     }
 
@@ -166,6 +168,68 @@ struct SyncProgressTests {
 
             await peer.allowRequests(nil)
             await service.pullFromAllPeers()
+            try await expectComplete(app, peer: peer)
+        }
+    }
+
+    // MARK: - Stopping early
+
+    @Test("Cycles that stop early keep advancing through records close together in time")
+    func testEarlyStopAdvancesThroughCloseRecords() async throws {
+        try await withApp { app in
+            // 200 records within 40 seconds, at most 30 per cycle
+            let peer = SimulatedPeer(updatedAt: dates(count: 200, from: past, every: 0.2))
+            let service = makeService(app, peer: peer, maxPages: 3)
+
+            for _ in 0..<25 { await service.pullFromAllPeers() }
+
+            try await expectComplete(app, peer: peer)
+        }
+    }
+
+    @Test("Records with the same whole-second timestamp are not lost when a cycle stops between them")
+    func testEarlyStopBetweenRecordsOfTheSameSecond() async throws {
+        try await withApp { app in
+            // At most 30 per cycle, so the first one stops within the last 10 records.
+            let sameSecond = Array(repeating: past.addingTimeInterval(1000), count: 10)
+            let peer = SimulatedPeer(updatedAt: dates(count: 25, from: past, every: 10) + sameSecond)
+            let service = makeService(app, peer: peer, maxPages: 3)
+
+            for _ in 0..<2 { await service.pullFromAllPeers() }
+
+            try await expectComplete(app, peer: peer)
+        }
+    }
+
+    @Test("The checkpoint never moves back when one second holds more records than a cycle")
+    func testEarlyStopNeverMovesCheckpointBack() async throws {
+        try await withApp { app in
+            // Pulled up to `past`; the next 60 records all fall within the second that follows.
+            let start = past.addingTimeInterval(60)
+            try await SyncCheckpoint(peerURL: "https://node-b.example.com", lastSyncAt: start).save(on: app.db)
+            let peer = SimulatedPeer(updatedAt: dates(count: 60, from: past.addingTimeInterval(0.1), every: 0.01))
+
+            for _ in 0..<3 { await makeService(app, peer: peer, maxPages: 3).pullFromAllPeers() }
+            let checkpoint = try await checkpointDate(app)
+            #expect(checkpoint == start)
+
+            // Nothing was skipped: a cycle with enough room fetches the rest.
+            await makeService(app, peer: peer).pullFromAllPeers()
+            try await expectComplete(app, peer: peer)
+        }
+    }
+
+    @Test("After an early stop the last minute is read again, so a late record is not missed")
+    func testEarlyStopStillRereadsTheLastMinute() async throws {
+        try await withApp { app in
+            let now = Date()
+            let peer = SimulatedPeer(updatedAt: dates(count: 40, from: now.addingTimeInterval(-10), every: 0.1))
+            await makeService(app, peer: peer, maxPages: 3).pullFromAllPeers()
+
+            // Becomes visible only now, with a timestamp older than what was already pulled.
+            await peer.add(updatedAt: now.addingTimeInterval(-30))
+            await makeService(app, peer: peer).pullFromAllPeers()
+
             try await expectComplete(app, peer: peer)
         }
     }
