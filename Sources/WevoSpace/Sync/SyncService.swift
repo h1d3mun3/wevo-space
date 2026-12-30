@@ -412,9 +412,13 @@ actor SyncService {
 
         propose.dissolvedAt = deriveDissolvedAt(propose: propose, counterparties: counterparties)
         propose.proposeStatus = computeStatus(propose: propose, counterparties: counterparties)
-        try await propose.save(on: db)
-        for cp in counterparties {
-            try await cp.save(on: db)
+        // All rows or none: a later sync never adds a counterparty missing from a stored propose.
+        let rows = counterparties
+        try await db.transaction { tx in
+            try await propose.save(on: tx)
+            for cp in rows {
+                try await cp.save(on: tx)
+            }
         }
     }
 
