@@ -29,7 +29,7 @@ actor SyncService {
         self.syncSecret = syncSecret
         self.peerClient = VaporSyncPeerClient(app: app, syncSecret: syncSecret)
         self.verifier = verifier
-        self.pageSize = pageSize
+        self.pageSize = max(2, pageSize)  // pages overlap by at least one record
         self.maxPagesPerCycle = maxPagesPerCycle
         self.maxSecondsPerPeer = maxSecondsPerPeer
     }
@@ -42,7 +42,7 @@ actor SyncService {
         self.syncSecret = syncSecret
         self.peerClient = peerClient
         self.verifier = verifier
-        self.pageSize = pageSize
+        self.pageSize = max(2, pageSize)  // pages overlap by at least one record
         self.maxPagesPerCycle = maxPagesPerCycle
         self.maxSecondsPerPeer = maxSecondsPerPeer
     }
@@ -68,6 +68,11 @@ actor SyncService {
         }
         let after = checkpoint?.lastSyncAt.addingTimeInterval(-Self.checkpointRewind)
 
+        // Pages overlap, and each page must start with a record that is already merged. A record
+        // updated on the peer moves to the end of the list and shifts the rest forward, so a page
+        // that starts with an unknown record may have skipped others.
+        let pageOverlap = max(1, pageSize / 10)
+        var merged: Set<RecordVersion> = []
         var offset = 0
         var totalMerged = 0
         var pages = 0
@@ -91,15 +96,20 @@ actor SyncService {
                     limit: pageSize,
                     offset: offset
                 )
+                pages += 1
+                if offset > 0, !(page.first.map { merged.contains(RecordVersion($0)) } ?? false) {
+                    // Step back until the pages connect again.
+                    offset = max(0, offset - pageSize / 2)
+                    continue
+                }
                 for propose in page {
                     try await SyncService.upsertPropose(propose, on: app.db, logger: app.logger, verifier: self.verifier)
                     if let u = propose.updatedAt, maxUpdatedAt == nil || u > maxUpdatedAt! { maxUpdatedAt = u }
-                    totalMerged += 1
+                    if merged.insert(RecordVersion(propose)).inserted { totalMerged += 1 }
                 }
-                pages += 1
                 // If fewer results than page size, we've reached the last page
                 if page.count < pageSize { drained = true; break }
-                offset += pageSize
+                offset += page.count - pageOverlap
             }
         } catch {
             // Cancelled on shutdown: the database may already be gone.
@@ -141,6 +151,18 @@ actor SyncService {
 
         if totalMerged > 0 {
             app.logger.info("[Sync] \(peerURL): merged \(totalMerged) propose(s)")
+        }
+    }
+
+    /// A record as returned by the peer. After an update it counts as a different one, because it
+    /// is then at another place in the list.
+    private struct RecordVersion: Hashable {
+        let id: UUID
+        let updatedAt: Date?
+
+        init(_ propose: ProposeResponse) {
+            id = propose.id
+            updatedAt = propose.updatedAt
         }
     }
 

@@ -342,9 +342,11 @@ paths:
     get:
       summary: Pull proposes updated after a given timestamp
       description: |
-        Returns proposes whose `updatedAt` is after the given timestamp, sorted by `updatedAt` ascending.
+        Returns proposes whose `updatedAt` is after the given timestamp, sorted by `updatedAt` ascending, then by `id`.
         Used by peer nodes to pull incremental updates. Supports pagination for initial full-sync of large datasets.
         When the response count is less than `limit`, the last page has been reached.
+        An update moves a record to the end of the list and shifts the others forward, so overlap
+        consecutive pages when paging with `offset`.
         Requires `Authorization: Bearer <SYNC_SECRET>` when `SYNC_SECRET` is configured on the server.
       tags: [NodeSync]
       security:
@@ -376,7 +378,7 @@ paths:
             minimum: 0
       responses:
         '200':
-          description: Array of ProposeResponse objects sorted by updatedAt ascending (may be empty)
+          description: Array of ProposeResponse objects sorted by updatedAt ascending, then by id (may be empty)
           content:
             application/json:
               schema:

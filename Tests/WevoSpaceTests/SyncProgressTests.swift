@@ -44,6 +44,9 @@ struct SyncProgressTests {
         /// Requests answered before the peer starts to fail; nil means it never fails.
         private var remainingRequests: Int?
         private var cancelsPullOnFailure = false
+        /// Records the peer updates just before it answers the given request (counted from 1).
+        private var updatesBeforeRequest: [Int: [UUID]] = [:]
+        private var requestCount = 0
 
         init(updatedAt dates: [Date]) {
             records = dates.map { (UUID(), $0) }
@@ -56,6 +59,8 @@ struct SyncProgressTests {
         /// Cancels the pulling task when a request fails, as the scheduler does on shutdown.
         func cancelPullOnFailure() { cancelsPullOnFailure = true }
 
+        func update(_ ids: [UUID], beforeRequest request: Int) { updatesBeforeRequest[request] = ids }
+
         func add(updatedAt: Date) { records.append((UUID(), updatedAt)) }
 
         func fetchProposes(from peerURL: String, after: Date?, limit: Int, offset: Int) async throws -> [ProposeResponse] {
@@ -65,6 +70,11 @@ struct SyncProgressTests {
                     throw Abort(.tooManyRequests)
                 }
                 remainingRequests = remaining - 1
+            }
+            requestCount += 1
+            for id in updatesBeforeRequest[requestCount] ?? [] {
+                let index = records.firstIndex { $0.id == id }!
+                records[index].updatedAt = Date()
             }
 
             let cutoff = after.map { Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down)) } ?? .distantPast
@@ -229,6 +239,43 @@ struct SyncProgressTests {
             // Becomes visible only now, with a timestamp older than what was already pulled.
             await peer.add(updatedAt: now.addingTimeInterval(-30))
             await makeService(app, peer: peer).pullFromAllPeers()
+
+            try await expectComplete(app, peer: peer)
+        }
+    }
+
+    // MARK: - Updates during paging
+
+    // One record fits in the overlap between pages; 25 are more than two pages.
+    @Test("Records updated on the peer during paging do not hide others", arguments: [1, 25])
+    func testUpdatesDuringPagingSkipNothing(updated: Int) async throws {
+        try await withApp { app in
+            let peer = SimulatedPeer(updatedAt: dates(count: 200, from: past, every: 120))
+            await peer.update(Array(await peer.ids.prefix(updated)), beforeRequest: 4)
+            let service = makeService(app, peer: peer)
+
+            for _ in 0..<3 { await service.pullFromAllPeers() }
+
+            try await expectComplete(app, peer: peer)
+        }
+    }
+
+    @Test("A large data set completes with errors, early stops and concurrent updates")
+    func testLargePullCompletesUnderErrorsAndUpdates() async throws {
+        try await withApp { app in
+            let peer = SimulatedPeer(updatedAt: dates(count: 300, from: past, every: 0.5))
+            let ids = await peer.ids
+            // 30 updates: the simulated cycles take no time, so the updated records all stay within the
+            // last minute, which every cycle reads again and must fit into one cycle.
+            for request in 2...16 {
+                await peer.update([ids[request * 3], ids[request * 5]], beforeRequest: request)
+            }
+            let service = makeService(app, peer: peer, maxPages: 6)
+
+            for cycle in 0..<40 {
+                await peer.allowRequests(cycle.isMultiple(of: 2) ? 4 : nil)
+                await service.pullFromAllPeers()
+            }
 
             try await expectComplete(app, peer: peer)
         }

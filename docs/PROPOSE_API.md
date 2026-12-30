@@ -379,7 +379,9 @@ Authorization: Bearer <SYNC_SECRET>
 ]
 ```
 
-Results are sorted by `updatedAt` ascending. When the response count is less than `limit`, the last page has been reached.
+Results are sorted by `updatedAt` ascending, then by `id`. When the response count is less than `limit`, the last page has been reached.
+
+An update moves a record to the end of the list and shifts the others forward, so overlap consecutive pages when paging with `offset`.
 
 | Status | Description |
 |---|---|

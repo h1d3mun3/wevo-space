@@ -339,9 +339,11 @@ paths:
     get:
       summary: 指定日時以降に更新されたProposeを取得
       description: |
-        `updatedAt` が指定タイムスタンプより後のProposeを `updatedAt` 昇順で返します。
+        `updatedAt` が指定タイムスタンプより後のProposeを `updatedAt` 昇順（同じ値の場合は `id` 昇順）で返します。
         ピアノードが差分を取得するために使用します。大量データの初回同期にはページネーションをサポートしています。
         レスポンス件数が `limit` 未満の場合、最終ページに達したことを示します。
+        ページ取得の途中で更新されたレコードは末尾に移動し、他のレコードの位置が前にずれます。
+        `offset` でページを進めるときは、前後のページを一部重ねて取得してください。
         サーバーに `SYNC_SECRET` が設定されている場合は `Authorization: Bearer <SYNC_SECRET>` が必要です。
       tags: [NodeSync]
       security:
@@ -373,7 +375,7 @@ paths:
             minimum: 0
       responses:
         '200':
-          description: updatedAt昇順でソートされたProposeResponseの配列（空配列も可）
+          description: updatedAt昇順（同じ値の場合はid昇順）でソートされたProposeResponseの配列（空配列も可）
           content:
             application/json:
               schema:

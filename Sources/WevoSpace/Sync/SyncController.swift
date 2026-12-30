@@ -17,6 +17,7 @@ struct SyncController: RouteCollection {
     // GET /v1/sync/proposes?after=<ISO8601>&limit=<int>&offset=<int>
     //
     // Returns Proposes updated after the given timestamp, in ascending updatedAt order.
+    // Records with the same updatedAt are ordered by id, so that every page uses the same order.
     // Supports pagination via limit (default 500, max 1000) and offset.
     // Omit `after` to return all Proposes (used for initial pull / full recovery).
     func listProposes(req: Request) async throws -> [ProposeResponse] {
@@ -29,6 +30,7 @@ struct SyncController: RouteCollection {
         var query = Propose.query(on: req.db)
             .with(\.$counterparties)
             .sort(\.$updatedAt, .ascending)
+            .sort(\.$id, .ascending)
 
         if let afterString = req.query[String.self, at: "after"] {
             let formatter = ISO8601DateFormatter()
