@@ -125,13 +125,20 @@ struct ProposeController: RouteCollection {
             creatorSignature: input.creatorSignature,
             createdAt: input.createdAt
         )
-        try await propose.save(on: req.db)
-
-        // Batch insert in a single round-trip instead of N awaited saves.
         let counterparties = input.counterpartyPublicKeys.map {
             ProposeCounterparty(proposeID: proposeId, publicKey: $0)
         }
-        try await counterparties.create(on: req.db)
+        // All rows or none: a propose must never be stored without its counterparties.
+        try await req.db.transaction { db in
+            do {
+                try await propose.save(on: db)
+            } catch let error as any DatabaseError where error.isConstraintFailure {
+                // A concurrent create with the same ID got past the duplicate check too.
+                throw Abort(.conflict, reason: "A Propose with the same ID already exists")
+            }
+            // Batch insert in a single round-trip instead of N awaited saves.
+            try await counterparties.create(on: db)
+        }
 
         return .created
     }
