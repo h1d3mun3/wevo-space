@@ -5,6 +5,14 @@ protocol SignatureVerifier: Sendable {
     func verify(signature: String, message: String, publicKey: String) -> Bool
 }
 
+/// Verifies with the suite of the public key, and rejects a key that belongs to no known suite.
+struct SuiteSignatureVerifier: SignatureVerifier {
+    func verify(signature: String, message: String, publicKey: String) -> Bool {
+        guard let suite = SignatureSuite(publicKey: publicKey) else { return false }
+        return suite.verifier.verify(signature: signature, message: message, publicKey: publicKey)
+    }
+}
+
 struct P256SignatureVerifier: SignatureVerifier {
     func verify(signature: String, message: String, publicKey: String) -> Bool {
         guard let jsonData = publicKey.data(using: .utf8),
