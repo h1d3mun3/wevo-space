@@ -405,13 +405,16 @@ struct ProposeController: RouteCollection {
     // MARK: - Signature Verification Helper
 
     private func verifySignature(publicKey: String, signature: String, message: String) throws {
+        guard SignatureSuite(publicKey: publicKey) != nil else {
+            throw Abort(.badRequest, reason: "Unsupported public key (no known signature suite)")
+        }
         guard let jsonData = publicKey.data(using: .utf8),
               let jwk = try? JSONDecoder().decode(JWKPublicKey.self, from: jsonData),
               Data(base64URLEncoded: jwk.x) != nil,
               Data(base64URLEncoded: jwk.y) != nil else {
             throw Abort(.badRequest, reason: "Invalid JWK public key format")
         }
-        guard P256SignatureVerifier().verify(signature: signature, message: message, publicKey: publicKey) else {
+        guard SuiteSignatureVerifier().verify(signature: signature, message: message, publicKey: publicKey) else {
             throw Abort(.unauthorized, reason: "Signature verification failed")
         }
     }

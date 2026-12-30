@@ -112,6 +112,12 @@ paths:
       responses:
         '200':
           description: Dissolved successfully; transitions to dissolved
+        '400':
+          description: The participant's public key has no known signature suite (Unsupported public key (no known signature suite))
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Signature verification failed
           content:
@@ -161,7 +167,7 @@ paths:
         '200':
           description: Signed successfully; transitions to signed when all counterparties have signed
         '400':
-          description: Invalid Propose ID
+          description: Invalid Propose ID, or the participant's public key has no known signature suite (Unsupported public key (no known signature suite))
           content:
             application/json:
               schema:
@@ -214,6 +220,12 @@ paths:
       responses:
         '200':
           description: Signature recorded; transitions to honored when all participants have submitted
+        '400':
+          description: The participant's public key has no known signature suite (Unsupported public key (no known signature suite))
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Signature verification failed
           content:
@@ -262,6 +274,12 @@ paths:
       responses:
         '200':
           description: Signature recorded; transitions to parted immediately
+        '400':
+          description: The participant's public key has no known signature suite (Unsupported public key (no known signature suite))
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: Signature verification failed
           content:

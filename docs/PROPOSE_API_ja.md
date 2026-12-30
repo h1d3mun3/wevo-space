@@ -209,7 +209,7 @@ GET /v1/proposes/550E8400-E29B-41D4-A716-446655440000
 | ステータス | 説明 |
 |---|---|
 | 200 OK | 署名成功。全相手方が揃えば `signed` 状態に遷移 |
-| 400 | 無効なPropose ID |
+| 400 | 無効なPropose ID、または参加者の公開鍵が既知の署名スイートに該当しない（`Unsupported public key (no known signature suite)`） |
 | 401 | 署名検証失敗 |
 | 403 Forbidden | `signerPublicKey` が登録済み相手方ではない |
 | 404 | Proposeが見つからない |
@@ -242,6 +242,7 @@ GET /v1/proposes/550E8400-E29B-41D4-A716-446655440000
 | ステータス | 説明 |
 |---|---|
 | 200 OK | 解消成功、`dissolved` 状態に遷移 |
+| 400 | 参加者の公開鍵が既知の署名スイートに該当しない（`Unsupported public key (no known signature suite)`） |
 | 401 | 署名検証失敗 |
 | 403 Forbidden | 参加者以外の公開鍵 |
 | 404 | Proposeが見つからない |
@@ -268,6 +269,7 @@ GET /v1/proposes/550E8400-E29B-41D4-A716-446655440000
 | ステータス | 説明 |
 |---|---|
 | 200 OK | 署名記録。全員揃えば `honored` に遷移 |
+| 400 | 参加者の公開鍵が既知の署名スイートに該当しない（`Unsupported public key (no known signature suite)`） |
 | 401 | 署名検証失敗 |
 | 403 Forbidden | 参加者以外の公開鍵 |
 | 404 | Proposeが見つからない |
@@ -294,6 +296,7 @@ GET /v1/proposes/550E8400-E29B-41D4-A716-446655440000
 | ステータス | 説明 |
 |---|---|
 | 200 OK | 署名記録。即座に `parted` へ遷移 |
+| 400 | 参加者の公開鍵が既知の署名スイートに該当しない（`Unsupported public key (no known signature suite)`） |
 | 401 | 署名検証失敗 |
 | 403 Forbidden | 参加者以外の公開鍵 |
 | 404 | Proposeが見つからない |

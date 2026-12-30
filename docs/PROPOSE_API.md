@@ -207,7 +207,7 @@ The Propose transitions to `signed` automatically once **all** counterparties ha
 | Status | Description |
 |---|---|
 | 200 OK | Signed successfully; transitions to `signed` when all counterparties have signed |
-| 400 | Invalid Propose ID |
+| 400 | Invalid Propose ID, or the participant's public key has no known signature suite (`Unsupported public key (no known signature suite)`) |
 | 401 | Signature verification failed |
 | 403 Forbidden | `signerPublicKey` is not a registered counterparty |
 | 404 | Propose not found |
@@ -240,6 +240,7 @@ The creator or any counterparty signs `"dissolved." + proposeId + contentHash + 
 | Status | Description |
 |---|---|
 | 200 OK | Dissolved successfully; transitions to `dissolved` |
+| 400 | The participant's public key has no known signature suite (`Unsupported public key (no known signature suite)`) |
 | 401 | Signature verification failed |
 | 403 Forbidden | Public key does not belong to a participant |
 | 404 | Propose not found |
@@ -266,6 +267,7 @@ Each participant signs `"honored." + proposeId + contentHash + publicKey + times
 | Status | Description |
 |---|---|
 | 200 OK | Signature recorded; transitions to `honored` when all participants have submitted |
+| 400 | The participant's public key has no known signature suite (`Unsupported public key (no known signature suite)`) |
 | 401 | Signature verification failed |
 | 403 Forbidden | Public key does not belong to a participant |
 | 404 | Propose not found |
@@ -292,6 +294,7 @@ Any participant signs `"parted." + proposeId + contentHash + publicKey + timesta
 | Status | Description |
 |---|---|
 | 200 OK | Signature recorded; transitions to `parted` immediately |
+| 400 | The participant's public key has no known signature suite (`Unsupported public key (no known signature suite)`) |
 | 401 | Signature verification failed |
 | 403 Forbidden | Public key does not belong to a participant |
 | 404 | Propose not found |

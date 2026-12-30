@@ -112,6 +112,12 @@ paths:
       responses:
         '200':
           description: 解消成功、dissolvedに遷移
+        '400':
+          description: 参加者の公開鍵が既知の署名スイートに該当しない（Unsupported public key (no known signature suite)）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: 署名検証失敗
           content:
@@ -160,7 +166,7 @@ paths:
         '200':
           description: 署名成功。全相手方が揃えばsignedに遷移
         '400':
-          description: 無効なPropose ID
+          description: 無効なPropose ID、または参加者の公開鍵が既知の署名スイートに該当しない（Unsupported public key (no known signature suite)）
           content:
             application/json:
               schema:
@@ -212,6 +218,12 @@ paths:
       responses:
         '200':
           description: 署名記録。全員揃えばhonored遷移
+        '400':
+          description: 参加者の公開鍵が既知の署名スイートに該当しない（Unsupported public key (no known signature suite)）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: 署名検証失敗
           content:
@@ -259,6 +271,12 @@ paths:
       responses:
         '200':
           description: 署名記録。即座にparted遷移
+        '400':
+          description: 参加者の公開鍵が既知の署名スイートに該当しない（Unsupported public key (no known signature suite)）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
         '401':
           description: 署名検証失敗
           content:

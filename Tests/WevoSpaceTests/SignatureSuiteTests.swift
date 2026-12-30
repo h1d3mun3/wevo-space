@@ -1,0 +1,44 @@
+@testable import WevoSpace
+import Testing
+
+@Suite("Signature Suite Tests")
+struct SignatureSuiteTests {
+
+    static let unknownKeys = [
+        #"{"alg":"ML-DSA-65","kty":"AKP","pub":"AAAA"}"#,
+        #"{"crv":"Ed25519","kty":"OKP","x":"AAAA"}"#,
+        #"{"crv":"P-384","kty":"EC","x":"AAAA","y":"AAAA"}"#,
+        #"{"kty":"RSA","n":"AAAA","e":"AQAB"}"#,
+        #"{"kty":1,"x":"AAAA","y":"AAAA"}"#,
+        #"{"crv":"P-256","kty":null,"x":"AAAA","y":"AAAA"}"#,
+        #"{"crv":null,"kty":"EC","x":"AAAA","y":"AAAA"}"#,
+        "not-a-key",
+        "[]",
+        "",
+    ]
+
+    @Test("P-256 keys, tagged or not, are p256-v1", arguments: [
+        PublicKeySamples.creator,
+        P256Participant(tagged: false).publicKey,
+    ])
+    func p256Keys(key: String) {
+        #expect(SignatureSuite(publicKey: key) == .p256V1)
+        #expect(SignatureSuite.p256V1.rawValue == "p256-v1")
+    }
+
+    @Test("Other keys have no suite", arguments: unknownKeys)
+    func unknownKeyHasNoSuite(key: String) {
+        #expect(SignatureSuite(publicKey: key) == nil)
+    }
+
+    @Test("A valid P-256 signature is not accepted under another key type")
+    func relabelledKeyIsRejected() throws {
+        let signer = P256Participant()
+        let signature = try signer.sign("message")
+        let verifier = SuiteSignatureVerifier()
+        let relabelled = signer.publicKey.replacingOccurrences(of: "P-256", with: "P-384")
+
+        #expect(verifier.verify(signature: signature, message: "message", publicKey: signer.publicKey))
+        #expect(!verifier.verify(signature: signature, message: "message", publicKey: relabelled))
+    }
+}
