@@ -293,4 +293,48 @@ struct P256VerificationTests {
             #expect(merged?.proposeStatus == .signed)
         }
     }
+
+    @Test("A synced record with a key of no known suite is neither created nor signed")
+    func syncUnknownKey() async throws {
+        try await withApp { app in
+            let creator = P256Participant()
+            let key = #"{"alg":"ML-DSA-65","kty":"AKP","pub":"AAAA"}"#
+            let new = UUID()
+            let message = "proposed.\(new.uuidString)\(contentHash)\(creator.publicKey)\(key)2026-01-01T00:00:00.000Z"
+            let existing = try await store(creatorKey: creator.publicKey, counterpartyKey: key,
+                                           status: .proposed, on: app)
+
+            try await pushBatch([
+                record(id: new, creatorKey: creator.publicKey, counterpartyKey: key,
+                       creatorSignature: try creator.sign(message)),
+                record(id: existing, creatorKey: creator.publicKey, counterpartyKey: key,
+                       creatorSignature: "stored-signature", signSignature: "signature"),
+            ], on: app)
+
+            let created = try await Propose.find(new, on: app.db)
+            let merged = try await Propose.find(existing, on: app.db)
+            #expect(created == nil)
+            #expect(merged?.proposeStatus == .proposed)
+        }
+    }
+
+    @Test("A valid signature under a stored key of another curve is not merged")
+    func syncRelabelledKey() async throws {
+        try await withApp { app in
+            let creator = P256Participant()
+            let signer = P256Participant()
+            let relabelled = signer.publicKey.replacingOccurrences(of: "P-256", with: "P-384")
+            let id = try await store(creatorKey: creator.publicKey, counterpartyKey: relabelled,
+                                     status: .proposed, on: app)
+            let message = Transition.sign.message(id: id, contentHash: contentHash,
+                                                  publicKey: relabelled, timestamp: timestamp)
+
+            try await pushBatch([record(id: id, creatorKey: creator.publicKey, counterpartyKey: relabelled,
+                                        creatorSignature: "stored-signature",
+                                        signSignature: try signer.sign(message))], on: app)
+
+            let merged = try await Propose.find(id, on: app.db)
+            #expect(merged?.proposeStatus == .proposed)
+        }
+    }
 }

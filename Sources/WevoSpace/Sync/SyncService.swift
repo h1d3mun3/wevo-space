@@ -15,7 +15,7 @@ actor SyncService {
     private let maxPagesPerCycle: Int
     private let maxSecondsPerPeer: TimeInterval
 
-    init(app: Application, peers: [String], syncSecret: String?, verifier: any SignatureVerifier = P256SignatureVerifier(),
+    init(app: Application, peers: [String], syncSecret: String?, verifier: any SignatureVerifier = SuiteSignatureVerifier(),
          pageSize: Int = 500, maxPagesPerCycle: Int = 200, maxSecondsPerPeer: TimeInterval = 30) {
         self.app = app
         self.peers = peers
@@ -28,7 +28,7 @@ actor SyncService {
     }
 
     /// Initializer for testing: accepts injected SyncPeerFetching and SignatureVerifier implementations.
-    init(app: Application, peers: [String], syncSecret: String?, peerClient: some SyncPeerFetching, verifier: any SignatureVerifier = P256SignatureVerifier(),
+    init(app: Application, peers: [String], syncSecret: String?, peerClient: some SyncPeerFetching, verifier: any SignatureVerifier = SuiteSignatureVerifier(),
          pageSize: Int = 500, maxPagesPerCycle: Int = 200, maxSecondsPerPeer: TimeInterval = 30) {
         self.app = app
         self.peers = peers
@@ -131,7 +131,7 @@ actor SyncService {
 
     // MARK: - Merge (static: no actor isolation needed, safe to call from anywhere)
 
-    static func upsertPropose(_ incoming: ProposeResponse, on db: any Database, logger: Logger, verifier: any SignatureVerifier = P256SignatureVerifier()) async throws {
+    static func upsertPropose(_ incoming: ProposeResponse, on db: any Database, logger: Logger, verifier: any SignatureVerifier = SuiteSignatureVerifier()) async throws {
         if let existing = try await Propose.query(on: db)
             .filter(\.$id == incoming.id)
             .with(\.$counterparties)
@@ -470,10 +470,10 @@ extension Application {
         typealias Value = SyncService
     }
 
-    /// Verifier used by the batch sync endpoint. Defaults to P256SignatureVerifier.
+    /// Verifier used by the batch sync endpoint. Defaults to SuiteSignatureVerifier.
     /// Override in tests to inject a permissive verifier for synthetic payloads.
     var syncVerifier: any SignatureVerifier {
-        get { storage[SyncVerifierKey.self] ?? P256SignatureVerifier() }
+        get { storage[SyncVerifierKey.self] ?? SuiteSignatureVerifier() }
         set { storage[SyncVerifierKey.self] = newValue }
     }
 
