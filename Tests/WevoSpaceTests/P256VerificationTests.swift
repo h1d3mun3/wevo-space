@@ -181,6 +181,22 @@ struct P256VerificationTests {
         }
     }
 
+    @Test("A stored key of no known suite is a bad request", arguments: Transition.allCases)
+    func transitionWithUnknownKey(transition: Transition) async throws {
+        try await withApp { app in
+            for key in [#"{"alg":"ML-DSA-65","kty":"AKP","pub":"AAAA"}"#, "not-a-key"] {
+                let id = try await store(creatorKey: P256Participant().publicKey, counterpartyKey: key,
+                                         status: transition.requiredStatus, on: app)
+
+                try await send(transition, id: id, publicKey: key, signature: "signature", on: app) { res in
+                    #expect(res.status == .badRequest)
+                    let body = try res.content.decode(ErrorBody.self)
+                    #expect(body.reason == "Unsupported public key (no known signature suite)")
+                }
+            }
+        }
+    }
+
     // MARK: - Creation
 
     @Test("A key of another type is rejected on create", arguments: [
