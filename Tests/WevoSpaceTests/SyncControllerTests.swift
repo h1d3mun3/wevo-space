@@ -339,6 +339,25 @@ struct SyncControllerTests {
         }
     }
 
+    @Test("Orders records with the same updatedAt by id")
+    func syncListOrdersTiesByID() async throws {
+        try await withApp(syncSecret: Self.syncSecret) { app in
+            // Inserted in descending id order
+            let ids = (0..<5).map { _ in UUID() }.sorted { $0.uuidString > $1.uuidString }
+            for id in ids { _ = try await createPropose(app: app, proposeId: id) }
+            try await Propose.query(on: app.db)
+                .set(\.$updatedAt, to: Date(timeIntervalSince1970: 1_767_225_600))
+                .update()
+
+            try await app.testing().test(.GET, "v1/sync/proposes", beforeRequest: { req in
+                req.headers.bearerAuthorization = BearerAuthorization(token: Self.syncSecret)
+            }, afterResponse: { res async throws in
+                let proposes = try res.content.decode([ProposeResponse].self)
+                #expect(proposes.map(\.id) == ids.reversed())
+            })
+        }
+    }
+
     @Test("Clamps limit to 1000 maximum")
     func syncListClampsLimitToMax() async throws {
         try await withApp(syncSecret: Self.syncSecret) { app in
