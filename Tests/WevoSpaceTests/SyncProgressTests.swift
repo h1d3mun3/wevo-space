@@ -43,7 +43,7 @@ struct SyncProgressTests {
         private var records: [(id: UUID, updatedAt: Date)]
         /// Requests answered before the peer starts to fail; nil means it never fails.
         private var remainingRequests: Int?
-        private var cancelsPullOnFailure = false
+        private var cancelledRequest: Int?
         /// Records the peer updates just before it answers the given request (counted from 1).
         private var updatesBeforeRequest: [Int: [UUID]] = [:]
         private var requestCount = 0
@@ -56,19 +56,18 @@ struct SyncProgressTests {
 
         func allowRequests(_ count: Int?) { remainingRequests = count }
 
-        /// Cancels the pulling task when a request fails, as the scheduler does on shutdown.
-        func cancelPullOnFailure() { cancelsPullOnFailure = true }
+        /// Cancels the pulling task during the given request (counted from 1), as the scheduler
+        /// does on shutdown. The request itself still succeeds or fails as it would otherwise.
+        func cancelPull(duringRequest request: Int) { cancelledRequest = request }
 
         func update(_ ids: [UUID], beforeRequest request: Int) { updatesBeforeRequest[request] = ids }
 
         func add(updatedAt: Date) { records.append((UUID(), updatedAt)) }
 
         func fetchProposes(from peerURL: String, after: Date?, limit: Int, offset: Int) async throws -> [ProposeResponse] {
+            if requestCount + 1 == cancelledRequest { withUnsafeCurrentTask { $0?.cancel() } }
             if let remaining = remainingRequests {
-                guard remaining > 0 else {
-                    if cancelsPullOnFailure { withUnsafeCurrentTask { $0?.cancel() } }
-                    throw Abort(.tooManyRequests)
-                }
+                guard remaining > 0 else { throw Abort(.tooManyRequests) }
                 remainingRequests = remaining - 1
             }
             requestCount += 1
@@ -150,14 +149,15 @@ struct SyncProgressTests {
         }
     }
 
-    @Test("A pull that is cancelled does not use the database any more")
-    func testCancelledPullSavesNoCheckpoint() async throws {
+    // The request during which the pull is cancelled fails (1) or is answered normally (nil).
+    @Test("A cancelled pull saves no checkpoint", arguments: [1, nil])
+    func testCancelledPullSavesNoCheckpoint(allowedRequests: Int?) async throws {
         try await withApp { app in
             let peer = SimulatedPeer(updatedAt: dates(count: 20, from: past, every: 120))
             let service = makeService(app, peer: peer)
 
-            await peer.allowRequests(1)
-            await peer.cancelPullOnFailure()
+            await peer.allowRequests(allowedRequests)
+            await peer.cancelPull(duringRequest: 2)
             await Task { await service.pullFromAllPeers() }.value
 
             let checkpoint = try await checkpointDate(app)

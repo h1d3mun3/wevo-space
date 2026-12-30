@@ -112,12 +112,14 @@ actor SyncService {
                 offset += page.count - pageOverlap
             }
         } catch {
-            // Cancelled on shutdown: the database may already be gone.
-            if Task.isCancelled { return }
             // Peer unreachable, rate limited or returned invalid data. Records merged before the
             // error still count, so the next cycle resumes from them.
             app.logger.warning("[Sync] \(peerURL) stopped after \(totalMerged) propose(s): \(error)")
         }
+
+        // Cancelled on shutdown: the database may already be gone. Checked here and not only after
+        // an error, because the last request can still succeed.
+        if Task.isCancelled { return }
 
         // Advance the checkpoint. On a full drain, use the pull start time (so proposes created
         // during this pull are picked up next cycle). On an early stop (page/time cap or an error),
