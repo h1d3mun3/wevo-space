@@ -11,6 +11,15 @@ enum SignatureSuite: String {
         struct Tags: Decodable {
             let kty: String?
             let crv: String?
+
+            enum CodingKeys: CodingKey { case kty, crv }
+
+            // Unlike the synthesized decoding, an explicit null is not treated as a missing member.
+            init(from decoder: any Decoder) throws {
+                let members = try decoder.container(keyedBy: CodingKeys.self)
+                kty = members.contains(.kty) ? try members.decode(String.self, forKey: .kty) : nil
+                crv = members.contains(.crv) ? try members.decode(String.self, forKey: .crv) : nil
+            }
         }
         guard let tags = try? JSONDecoder().decode(Tags.self, from: Data(publicKey.utf8)),
               tags.kty == nil || tags.kty == "EC",

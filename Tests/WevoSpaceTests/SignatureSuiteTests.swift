@@ -10,6 +10,8 @@ struct SignatureSuiteTests {
         #"{"crv":"P-384","kty":"EC","x":"AAAA","y":"AAAA"}"#,
         #"{"kty":"RSA","n":"AAAA","e":"AQAB"}"#,
         #"{"kty":1,"x":"AAAA","y":"AAAA"}"#,
+        #"{"crv":"P-256","kty":null,"x":"AAAA","y":"AAAA"}"#,
+        #"{"crv":null,"kty":"EC","x":"AAAA","y":"AAAA"}"#,
         "not-a-key",
         "[]",
         "",
