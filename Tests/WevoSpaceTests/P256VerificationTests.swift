@@ -184,7 +184,7 @@ struct P256VerificationTests {
     @Test("A stored key of no known suite is a bad request", arguments: Transition.allCases)
     func transitionWithUnknownKey(transition: Transition) async throws {
         try await withApp { app in
-            for key in [#"{"alg":"ML-DSA-65","kty":"AKP","pub":"AAAA"}"#, "not-a-key"] {
+            for key in [#"{"crv":"Ed25519","kty":"OKP","x":"AAAA"}"#, "not-a-key"] {
                 let id = try await store(creatorKey: P256Participant().publicKey, counterpartyKey: key,
                                          status: transition.requiredStatus, on: app)
 
@@ -314,7 +314,7 @@ struct P256VerificationTests {
     func syncUnknownKey() async throws {
         try await withApp { app in
             let creator = P256Participant()
-            let key = #"{"alg":"ML-DSA-65","kty":"AKP","pub":"AAAA"}"#
+            let key = #"{"crv":"Ed25519","kty":"OKP","x":"AAAA"}"#
             let new = UUID()
             let message = "proposed.\(new.uuidString)\(contentHash)\(creator.publicKey)\(key)2026-01-01T00:00:00.000Z"
             let existing = try await store(creatorKey: creator.publicKey, counterpartyKey: key,

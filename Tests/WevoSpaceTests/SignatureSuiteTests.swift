@@ -6,7 +6,11 @@ import Testing
 struct SignatureSuiteTests {
 
     static let unknownKeys = [
-        #"{"alg":"ML-DSA-65","kty":"AKP","pub":"AAAA"}"#,
+        #"{"alg":"ML-DSA-44","kty":"AKP","pub":"AAAA"}"#,
+        #"{"alg":null,"kty":"AKP","pub":"AAAA"}"#,
+        #"{"kty":"AKP","pub":"AAAA"}"#,
+        #"{"alg":"ML-DSA-65","kty":"OKP","pub":"AAAA"}"#,
+        #"{"alg":"ML-DSA-65","crv":"P-256","kty":"AKP","pub":"AAAA"}"#,
         #"{"crv":"Ed25519","kty":"OKP","x":"AAAA"}"#,
         #"{"crv":"P-384","kty":"EC","x":"AAAA","y":"AAAA"}"#,
         #"{"kty":"RSA","n":"AAAA","e":"AQAB"}"#,
@@ -18,9 +22,11 @@ struct SignatureSuiteTests {
         "",
     ]
 
+    // An `alg` member has never mattered for a P-256 key and still must not.
     @Test("P-256 keys, tagged or not, are p256-v1", arguments: [
         PublicKeySamples.creator,
         P256Participant(tagged: false).publicKey,
+        PublicKeySamples.creator.replacingOccurrences(of: "{", with: #"{"alg":1,"#),
     ])
     func p256Keys(key: String) {
         #expect(SignatureSuite(publicKey: key) == .p256V1)

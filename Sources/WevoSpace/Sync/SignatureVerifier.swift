@@ -32,6 +32,16 @@ struct P256SignatureVerifier: SignatureVerifier {
     }
 }
 
+/// Pure ML-DSA-65 with an empty context string.
+struct MLDSA65SignatureVerifier: SignatureVerifier {
+    func verify(signature: String, message: Data, publicKey: String) -> Bool {
+        guard let jwk = MLDSA65JWK(publicKey),
+              let signatureData = Data(base64Encoded: signature), signatureData.count == 3309,
+              let key = try? MLDSA65.PublicKey(rawRepresentation: jwk.rawRepresentation) else { return false }
+        return key.isValidSignature(signatureData, for: message)
+    }
+}
+
 struct JWKPublicKey: Decodable {
     let x: String
     let y: String
@@ -45,5 +55,13 @@ extension Data {
         let remainder = s.count % 4
         if remainder > 0 { s += String(repeating: "=", count: 4 - remainder) }
         self.init(base64Encoded: s)
+    }
+
+    /// Without padding.
+    func base64URLEncodedString() -> String {
+        base64EncodedString()
+            .replacingOccurrences(of: "+", with: "-")
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "=", with: "")
     }
 }
