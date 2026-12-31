@@ -3,7 +3,8 @@ info:
   title: WevoSpace Propose API
   description: |
     多者間の合意を暗号署名で記録・管理するAPI。
-    認証機構は設けず、すべての状態遷移はP-256 ECDSA署名検証によって担保されます。
+    認証機構は設けず、すべての状態遷移は署名検証（P-256 ECDSA または ML-DSA-65）によって担保されます。
+    署名対象は `signatureVersion` 1 のものを示します。バージョン2（ML-DSA-65）は `docs/PROPOSE_API_ja.md` を参照してください。
   version: 1.0.0
   contact:
     name: WevoSpace Team
@@ -47,7 +48,7 @@ paths:
         '201':
           description: 作成成功
         '400':
-          description: proposeIdの形式が無効、またはcounterpartyPublicKeysが空
+          description: proposeIdの形式が無効、counterpartyPublicKeysが空、未対応のsignatureVersion、または鍵や値がそれに合わない
           content:
             application/json:
               schema:
@@ -113,7 +114,7 @@ paths:
         '200':
           description: 解消成功、dissolvedに遷移
         '400':
-          description: 参加者の公開鍵が既知の署名スイートに該当しない（Unsupported public key (no known signature suite)）
+          description: 参加者の公開鍵が既知の署名スイートに該当しない（Unsupported public key (no known signature suite)）、または値がProposeのsignatureVersionに合わない
           content:
             application/json:
               schema:
@@ -166,7 +167,7 @@ paths:
         '200':
           description: 署名成功。全相手方が揃えばsignedに遷移
         '400':
-          description: 無効なPropose ID、または参加者の公開鍵が既知の署名スイートに該当しない（Unsupported public key (no known signature suite)）
+          description: 無効なPropose ID、または参加者の公開鍵が既知の署名スイートに該当しない（Unsupported public key (no known signature suite)）、または値がProposeのsignatureVersionに合わない
           content:
             application/json:
               schema:
@@ -219,7 +220,7 @@ paths:
         '200':
           description: 署名記録。全員揃えばhonored遷移
         '400':
-          description: 参加者の公開鍵が既知の署名スイートに該当しない（Unsupported public key (no known signature suite)）
+          description: 参加者の公開鍵が既知の署名スイートに該当しない（Unsupported public key (no known signature suite)）、または値がProposeのsignatureVersionに合わない
           content:
             application/json:
               schema:
@@ -272,7 +273,7 @@ paths:
         '200':
           description: 署名記録。即座にparted遷移
         '400':
-          description: 参加者の公開鍵が既知の署名スイートに該当しない（Unsupported public key (no known signature suite)）
+          description: 参加者の公開鍵が既知の署名スイートに該当しない（Unsupported public key (no known signature suite)）、または値がProposeのsignatureVersionに合わない
           content:
             application/json:
               schema:
@@ -325,7 +326,7 @@ paths:
   /info:
     get:
       summary: サーバー情報
-      description: プロトコル名、サーバーバージョン、ピアノードURLを返します。`/v1` プレフィックスは不要です。
+      description: プロトコル名、サーバーバージョン、ピアノードURL、受け付ける署名スイートを返します。`/v1` プレフィックスは不要です。
       tags: [Utility]
       responses:
         '200':
@@ -359,7 +360,7 @@ paths:
         - name: limit
           in: query
           required: false
-          description: 1ページあたりの件数（デフォルト: 500、最大: 1000）
+          description: '1ページあたりの件数（デフォルト: 500、最大: 1000）'
           schema:
             type: integer
             default: 500
@@ -368,7 +369,7 @@ paths:
         - name: offset
           in: query
           required: false
-          description: スキップするレコード数（デフォルト: 0）
+          description: 'スキップするレコード数（デフォルト: 0）'
           schema:
             type: integer
             default: 0
@@ -401,6 +402,8 @@ paths:
       description: |
         Proposeの配列を受け取り、ローカルDBにマージします。
         各ProposeはUpsert処理されます。既存フィールドをnullで上書きすることはなく、署名フィールドはnullの場合にのみ書き込みます（append-onlyマージ）。
+        1リクエストは最大500件、最大1 MBです。バージョン2のProposeは通常1件で数十KBです。
+        相手方が64件で全員の署名がそろったProposeは1 MBを超えることがあり、ここでは送れません。
         サーバーに `SYNC_SECRET` が設定されている場合は `Authorization: Bearer <SYNC_SECRET>` が必要です。
       tags: [NodeSync]
       security:
@@ -460,7 +463,7 @@ components:
           description: 作成者の公開鍵（JWK JSON文字列）
         creatorSignature:
           type: string
-          description: 作成者の署名（Base64 / DER形式）
+          description: 作成者の署名（Base64。バージョン1はDER、バージョン2は生のバイト列）
         counterparties:
           type: array
           items:
@@ -492,7 +495,8 @@ components:
           description: 現在の状態
         signatureVersion:
           type: integer
-          description: 署名スキームバージョン（現行: 1）
+          enum: [1, 2]
+          description: 署名対象メッセージの形式。P-256鍵は1、ML-DSA-65鍵は2
         createdAt:
           type: string
           description: 作成日時（ISO8601、クライアントが生成）
@@ -554,16 +558,22 @@ components:
           description: 作成者の公開鍵（JWK JSON文字列）
         creatorSignature:
           type: string
-          description: 作成者の署名（Base64 / DER形式）
+          description: 作成者の署名（Base64。バージョン1はDER、バージョン2は生のバイト列）
         counterpartyPublicKeys:
           type: array
           items:
             type: string
           minItems: 1
-          description: 相手方の公開鍵リスト（1件以上）
+          maxItems: 64
+          description: 相手方の公開鍵リスト（1〜64件、作成者の鍵と同じスイート）
         createdAt:
           type: string
-          description: ISO8601形式の作成日時
+          description: ISO8601形式の作成日時。バージョン2ではYYYY-MM-DDTHH:MM:SS.sssZ形式のみ
+        signatureVersion:
+          type: integer
+          enum: [1, 2]
+          default: 1
+          description: 署名対象メッセージの形式。P-256鍵は1、ML-DSA-65鍵は2
 
     SignInput:
       type: object
@@ -577,10 +587,10 @@ components:
           description: 署名者の公開鍵（登録済みの相手方であること、JWK JSON文字列）
         signature:
           type: string
-          description: 署名者の署名（Base64 / DER形式）
+          description: 署名者の署名（Base64。バージョン1はDER、バージョン2は生のバイト列）
         timestamp:
           type: string
-          description: 操作タイムスタンプ（ISO8601）
+          description: 操作タイムスタンプ（ISO8601）。バージョン2ではYYYY-MM-DDTHH:MM:SS.sssZ形式のみ
 
     TransitionInput:
       type: object
@@ -594,10 +604,10 @@ components:
           description: 操作者の公開鍵（creator or counterparty）
         signature:
           type: string
-          description: 操作者の署名（Base64 / DER形式）
+          description: 操作者の署名（Base64。バージョン1はDER、バージョン2は生のバイト列）
         timestamp:
           type: string
-          description: 操作日時（ISO8601）
+          description: 操作日時（ISO8601）。バージョン2ではYYYY-MM-DDTHH:MM:SS.sssZ形式のみ
 
     InfoResponse:
       type: object
@@ -614,6 +624,12 @@ components:
             type: string
           description: クラスター内の既知ピアノードURL（シングルノード構成では空配列）
           example: ["https://node-b.example.com", "https://node-c.example.com"]
+        signatureSuites:
+          type: array
+          items:
+            type: string
+          description: サーバーが受け付ける署名スイートのID。フィールドがない場合はp256-v1のみ。知らないIDは無視する
+          example: ["p256-v1", "mldsa65-v1"]
 
     SyncBatchInput:
       type: array
