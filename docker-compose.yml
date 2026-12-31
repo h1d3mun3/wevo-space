@@ -17,6 +17,8 @@ services:
       PEER_NODES: "${PEER_NODES:-}"
       SYNC_SECRET: "${SYNC_SECRET:-}"
       SYNC_INTERVAL_SECONDS: "${SYNC_INTERVAL_SECONDS:-60}"
+      # Reverse proxy addresses for the rate limit (optional — leave blank without a proxy)
+      TRUSTED_PROXIES: "${TRUSTED_PROXIES:-}"
     depends_on:
       postgres:
         condition: service_healthy
