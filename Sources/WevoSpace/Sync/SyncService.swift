@@ -354,28 +354,6 @@ actor SyncService {
         let hash = incoming.contentHash
         let creatorKey = incoming.creatorPublicKey
 
-        // Reject oversized records so a peer cannot push a propose with tens of thousands of
-        // counterparties (storage/CPU amplification), matching the public create-path limit.
-        guard incoming.counterparties.count <= ProposeController.maxCounterparties else {
-            logger.warning("[Sync] propose \(idStr): too many counterparties (\(incoming.counterparties.count)) — skipped")
-            return
-        }
-
-        // Same input rules as the public create path.
-        let counterpartyKeys = incoming.counterparties.map { $0.publicKey }
-        guard !counterpartyKeys.isEmpty, Set(counterpartyKeys).count == counterpartyKeys.count else {
-            logger.warning("[Sync] propose \(idStr): counterparties must be non-empty and distinct — skipped")
-            return
-        }
-        guard ([creatorKey] + counterpartyKeys).allSatisfy(SignatureSuite.p256V1.isValidForNewPropose(publicKey:)) else {
-            logger.warning("[Sync] propose \(idStr): invalid public key format — skipped")
-            return
-        }
-        guard TimestampFormat.isValid(incoming.createdAt) else {
-            logger.warning("[Sync] propose \(idStr): invalid createdAt format — skipped")
-            return
-        }
-
         // Only accept signature schemes this build actually understands. Otherwise the
         // peer-supplied signatureVersion would be stored unvalidated and the record verified
         // against the wrong message format.
@@ -384,14 +362,21 @@ actor SyncService {
             return
         }
 
+        let messages: SignedMessageV1
+        do {
+            messages = try NewProposeRules.check(
+                signedProposeId: idStr,
+                contentHash: hash,
+                creatorPublicKey: creatorKey,
+                counterpartyPublicKeys: incoming.counterparties.map(\.publicKey),
+                createdAt: incoming.createdAt
+            )
+        } catch {
+            logger.warning("[Sync] propose \(idStr): \(error) — skipped")
+            return
+        }
+
         // Verify creation signature before persisting anything
-        let messages = SignedMessageV1(
-            proposeId: idStr,
-            contentHash: hash,
-            creatorPublicKey: creatorKey,
-            counterpartyPublicKeys: counterpartyKeys,
-            createdAt: incoming.createdAt
-        )
         guard verifier.verify(signature: incoming.creatorSignature, message: messages.proposed, publicKey: creatorKey) else {
             logger.warning("[Sync] propose \(idStr): invalid creatorSignature — skipped")
             return

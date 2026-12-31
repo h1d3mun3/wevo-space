@@ -83,41 +83,19 @@ struct ProposeController: RouteCollection {
             throw Abort(.badRequest, reason: "Invalid proposeId format")
         }
 
-        guard !input.counterpartyPublicKeys.isEmpty else {
-            throw Abort(.badRequest, reason: "counterpartyPublicKeys must contain at least one entry")
-        }
-
-        // Bound the counterparty set: a single self-signed request could otherwise carry tens of
-        // thousands of entries and trigger that many row inserts (storage/CPU amplification DoS).
-        guard input.counterpartyPublicKeys.count <= ProposeController.maxCounterparties else {
-            throw Abort(.badRequest, reason: "Too many counterparties (max \(ProposeController.maxCounterparties))")
-        }
-        guard Set(input.counterpartyPublicKeys).count == input.counterpartyPublicKeys.count else {
-            throw Abort(.badRequest, reason: "counterpartyPublicKeys must not contain duplicates")
-        }
-        guard SignatureSuite.p256V1.isValidForNewPropose(publicKey: input.creatorPublicKey) else {
-            throw Abort(.badRequest, reason: "Invalid creator public key (expected P-256 JWK)")
-        }
-        for key in input.counterpartyPublicKeys where !SignatureSuite.p256V1.isValidForNewPropose(publicKey: key) {
-            throw Abort(.badRequest, reason: "Invalid counterparty public key (expected P-256 JWK)")
-        }
-
-        guard TimestampFormat.isValid(input.createdAt) else {
-            throw Abort(.badRequest, reason: "Invalid createdAt format (expected ISO 8601 date-time with time zone)")
-        }
+        let messages = try NewProposeRules.check(
+            signedProposeId: input.proposeId,
+            contentHash: input.contentHash,
+            creatorPublicKey: input.creatorPublicKey,
+            counterpartyPublicKeys: input.counterpartyPublicKeys,
+            createdAt: input.createdAt
+        )
 
         // Duplicate check
         if try await Propose.find(proposeId, on: req.db) != nil {
             throw Abort(.conflict, reason: "A Propose with the same ID already exists")
         }
 
-        let messages = SignedMessageV1(
-            proposeId: input.proposeId,
-            contentHash: input.contentHash,
-            creatorPublicKey: input.creatorPublicKey,
-            counterpartyPublicKeys: input.counterpartyPublicKeys,
-            createdAt: input.createdAt
-        )
         try verifySignature(publicKey: input.creatorPublicKey, signature: input.creatorSignature, message: messages.proposed)
 
         let propose = Propose(
@@ -381,12 +359,6 @@ struct ProposeController: RouteCollection {
         propose.proposeStatus = SyncService.computeStatus(propose: propose, counterparties: propose.counterparties)
         try await propose.save(on: db)
     }
-
-    // MARK: - Limits
-
-    /// Upper bound on counterparties per propose, applied on both the public create path and the
-    /// sync ingest path, to prevent storage/CPU amplification from a single request.
-    static let maxCounterparties = 64
 
     // MARK: - Signature Verification Helper
 
