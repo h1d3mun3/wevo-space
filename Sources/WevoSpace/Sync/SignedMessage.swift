@@ -6,8 +6,14 @@ enum SignedTransition: String, CaseIterable {
     case signed, honored, parted, dissolved
 }
 
+/// The messages signed over the life of one propose, in the layout of its signature version.
+protocol SignedMessages {
+    var proposed: Data { get }
+    func transition(_ transition: SignedTransition, signer: String, timestamp: String) throws -> Data
+}
+
 /// The v1 messages of one propose: plain concatenation, frozen (see Decision 0006).
-struct SignedMessageV1 {
+struct SignedMessageV1: SignedMessages {
     /// As it was signed. Create takes the string the client sent; everything later uses upper case.
     let proposeId: String
     let contentHash: String
@@ -26,14 +32,27 @@ struct SignedMessageV1 {
 
 extension Propose {
     /// The messages of this stored propose, whose counterparties must be loaded.
-    func signedMessages() throws -> SignedMessageV1 {
-        SignedMessageV1(
-            proposeId: try requireID().uuidString,
-            contentHash: contentHash,
-            creatorPublicKey: creatorPublicKey,
-            counterpartyPublicKeys: counterparties.map(\.publicKey),
-            createdAt: createdAt
-        )
+    func signedMessages() throws -> any SignedMessages {
+        switch SignatureSuite(signatureVersion: signatureVersion) {
+        case .p256V1:
+            SignedMessageV1(
+                proposeId: try requireID().uuidString,
+                contentHash: contentHash,
+                creatorPublicKey: creatorPublicKey,
+                counterpartyPublicKeys: counterparties.map(\.publicKey),
+                createdAt: createdAt
+            )
+        case .mldsa65V1:
+            try SignedMessageV2(
+                proposeId: try requireID(),
+                contentHash: contentHash,
+                creatorPublicKey: creatorPublicKey,
+                counterpartyPublicKeys: counterparties.map(\.publicKey),
+                createdAt: createdAt
+            )
+        case nil:
+            throw Abort(.badRequest, reason: "Unsupported signatureVersion \(signatureVersion)")
+        }
     }
 }
 
@@ -41,7 +60,7 @@ extension Propose {
 /// integer. The layout is permanent (see Decision 0006).
 ///
 /// A value exists only for a propose that satisfies every rule of v2.
-struct SignedMessageV2 {
+struct SignedMessageV2: SignedMessages {
     struct InvalidField: AbortError {
         let reason: String
         var status: HTTPResponseStatus { .badRequest }

@@ -50,7 +50,7 @@ final class Propose: Model, @unchecked Sendable {
     @OptionalField(key: "part_creator_timestamp")
     var partCreatorTimestamp: String?
 
-    /// Signature scheme version. v1 embeds signerPublicKey in every signed message for non-repudiation.
+    /// Selects the signed message layout: 1 for `p256-v1` keys, 2 for `mldsa65-v1` keys.
     @Field(key: "signature_version")
     var signatureVersion: Int
 

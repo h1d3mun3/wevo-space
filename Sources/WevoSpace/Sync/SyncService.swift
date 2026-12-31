@@ -195,10 +195,17 @@ actor SyncService {
             return
         }
         let creatorKey = existing.creatorPublicKey
-        let messages = try existing.signedMessages()
+        // Not thrown: one record this build cannot read must not stop the pull of all others.
+        guard let messages = try? existing.signedMessages() else {
+            logger.warning("[Sync] propose \(idStr): stored signatureVersion \(existing.signatureVersion) is not supported — merge rejected")
+            return
+        }
 
         func isValid(_ signature: String, _ transition: SignedTransition, publicKey: String, timestamp: String) -> Bool {
-            let message = messages.transition(transition, signer: publicKey, timestamp: timestamp)
+            // Throws when the timestamp does not have the form that the signature version requires.
+            guard let message = try? messages.transition(transition, signer: publicKey, timestamp: timestamp) else {
+                return false
+            }
             return verifier.verify(signature: signature, message: message, publicKey: publicKey)
         }
 

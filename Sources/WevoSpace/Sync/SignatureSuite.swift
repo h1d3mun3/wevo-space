@@ -39,6 +39,19 @@ enum SignatureSuite: String, CaseIterable {
         }
     }
 
+    /// The message layout that goes with the suite. Each version belongs to one suite only.
+    var signatureVersion: Int {
+        switch self {
+        case .p256V1: 1
+        case .mldsa65V1: 2
+        }
+    }
+
+    init?(signatureVersion: Int) {
+        guard let suite = Self.allCases.first(where: { $0.signatureVersion == signatureVersion }) else { return nil }
+        self = suite
+    }
+
     var verifier: any SignatureVerifier {
         switch self {
         case .p256V1: P256SignatureVerifier()
