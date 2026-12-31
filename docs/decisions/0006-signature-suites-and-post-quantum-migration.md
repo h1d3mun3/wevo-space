@@ -4,6 +4,12 @@
 
 Accepted — 2026-12-29
 
+Clarified — 2026-12-31, with
+[#58](https://www.github.com/h1d3mun3/wevo-space/issues/58) and
+[#59](https://www.github.com/h1d3mun3/wevo-space/issues/59): the self-agreement rule in v2,
+key spelling, impossible and early dates, checkpoints, and the platform and size limits. The
+layout did not change.
+
 ## Context
 
 Wevo signatures are long-lived records of promises. No public attack on P-256 is known,
@@ -73,7 +79,8 @@ v1 is frozen: its signed bytes do not change. These are addressed in v2.
 - **The creator cannot be one of the counterparties.** Such a propose is rejected, both on
   client writes and on peer sync. The server starts rejecting it only after a client release
   that prevents it has shipped
-  ([wevo#161](https://www.github.com/h1d3mun3/wevo/issues/161)).
+  ([wevo#161](https://www.github.com/h1d3mun3/wevo/issues/161)). That wait concerns v1,
+  where such proposes may exist; v2 has rejected them from the start.
 - There is no bridging between old and new identities (no cross-signing or key
   succession), and users do not choose per-suite trust levels in this work.
 
@@ -100,7 +107,9 @@ these three members, in this order, without whitespace:
 - `alg` and `pub` are required, `priv` must not appear in a public key, and `alg` is
   `ML-DSA-65` (RFC 9964 sections 3 and 5).
 - `pub` is the 1,952-byte FIPS 204 public key: 2,603 base64url characters.
-- Rejecting any other spelling is our rule, not the RFC's. It avoids weakness 4.
+- Rejecting any other spelling is our rule, not the RFC's. It avoids weakness 4. The key is
+  decoded, written again in this form, and compared with the received string byte for byte.
+  This also rejects JSON escapes, padding, and unused bits set in the last character.
 
 Fingerprint: the same method as for `p256-v1` — SHA-256 of the raw public key (the
 decoded `pub`), first 16 bytes, uppercase hex joined by `:`. The RFC 9964 JWK thumbprint
@@ -134,7 +143,9 @@ which still could not be reached when this record was accepted.
   operations use the version stored with the propose.
 - A release that adds a suite **clears the peer-sync checkpoints once** and refetches.
   Traffic rises once and then settles
-  ([#59](https://www.github.com/h1d3mun3/wevo-space/issues/59)).
+  ([#59](https://www.github.com/h1d3mun3/wevo-space/issues/59)). Nothing is deleted: each
+  checkpoint is stored under a key that names the supported suites, so a new set of suites
+  starts without one. An older version keeps its own, also after a rollback.
 
 ## The v2 signed message layout
 
@@ -189,6 +200,10 @@ Rules:
 - createdAt and timestamp are signed exactly as transmitted: digits where the pattern has
   letters, three fraction digits, UTC with `Z`. An implementation that stores them as date
   values must be able to reproduce the same string, so storing the string is the safe way.
+- Implementations may differ on whether they accept dates before 1582-10-15 (the change
+  from the Julian to the Gregorian calendar). No limit is imposed, and signatures are
+  unaffected because the signed bytes are the string as sent.
+- Both must name a time that exists: February 30, hour 24 and second 60 are rejected.
 - Any value that does not have the form above is rejected before verification.
 - The message is passed to pure ML-DSA as is, without pre-hashing.
 - `proposalHash` binds every transition to the creator, the counterparties, the content
@@ -223,12 +238,16 @@ newline) and canonical JSON (Apple and Linux JSON encoders can produce different
   shows no message, only logging the failure.
 - Records grow from about 1 KB to tens of KB (two keys of 2.6 KB and 4.4 KB per
   signature). A batch of 500 such records is far above the 1 MB request limit of
-  `POST /v1/sync/proposes/batch`, and the 30-second per-peer sync budget should be
-  rechecked ([#58](https://www.github.com/h1d3mun3/wevo-space/issues/58)).
+  `POST /v1/sync/proposes/batch`. The limits stay as they are: fewer records fit into a batch,
+  and a single one with 64 counterparties and all their signatures can be too large for it.
+  Servers do not use that endpoint; they pull from each other, which is unaffected. A server requests 100 records at a time from its peers instead of 500, and a pull
+  that reaches its 30-second budget continues in the next cycle
+  ([#58](https://www.github.com/h1d3mun3/wevo-space/issues/58)).
 - ML-DSA-65 verification
   ([#58](https://www.github.com/h1d3mun3/wevo-space/issues/58)) and the checkpoint reset
   ([#59](https://www.github.com/h1d3mun3/wevo-space/issues/59)) ship in one pull request.
-- ML-DSA on Apple platforms requires macOS 26, while the package declares `.macOS(.v13)`;
-  [#58](https://www.github.com/h1d3mun3/wevo-space/issues/58) decides how to handle it.
+- ML-DSA on Apple platforms requires macOS 26, so that is now the minimum for running the
+  server on a Mac ([#58](https://www.github.com/h1d3mun3/wevo-space/issues/58)). Linux is
+  unaffected.
 - The client's decision numbers have diverged from this repository's, so its mirror of
   this record will not be numbered 0006. The two link to each other by title.
