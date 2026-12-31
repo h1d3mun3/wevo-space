@@ -32,7 +32,7 @@ struct SyncProgressTests {
     }
 
     private struct AcceptAllVerifier: SignatureVerifier {
-        func verify(signature: String, message: String, publicKey: String) -> Bool { true }
+        func verify(signature: String, message: Data, publicKey: String) -> Bool { true }
     }
 
     // MARK: - Simulated Peer
@@ -216,7 +216,7 @@ struct SyncProgressTests {
         try await withApp { app in
             // Pulled up to `past`; the next 60 records all fall within the second that follows.
             let start = past.addingTimeInterval(60)
-            try await SyncCheckpoint(peerURL: "https://node-b.example.com", lastSyncAt: start).save(on: app.db)
+            try await SyncCheckpoint(key: SyncCheckpoint.key(peerURL: "https://node-b.example.com"), lastSyncAt: start).save(on: app.db)
             let peer = SimulatedPeer(updatedAt: dates(count: 60, from: past.addingTimeInterval(0.1), every: 0.01))
 
             for _ in 0..<3 { await makeService(app, peer: peer, maxPages: 3).pullFromAllPeers() }

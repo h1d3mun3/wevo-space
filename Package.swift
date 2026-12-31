@@ -4,7 +4,8 @@ import PackageDescription
 let package = Package(
     name: "WevoSpace",
     platforms: [
-       .macOS(.v13)
+       // ML-DSA needs macOS 26. As a string, because `.v26` needs newer package tools than 6.0.
+       .macOS("26.0")
     ],
     dependencies: [
         // 💧 A server-side Swift web framework.
@@ -41,6 +42,7 @@ let package = Package(
                 .product(name: "VaporTesting", package: "vapor"),
                 .product(name: "Crypto", package: "swift-crypto"),
             ],
+            resources: [.copy("TestVectors")],
             swiftSettings: swiftSettings
         )
     ]

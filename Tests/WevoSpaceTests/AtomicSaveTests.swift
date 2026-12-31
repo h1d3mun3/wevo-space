@@ -57,7 +57,7 @@ struct AtomicSaveTests {
     }
 
     private struct AcceptAllVerifier: SignatureVerifier {
-        func verify(signature: String, message: String, publicKey: String) -> Bool { true }
+        func verify(signature: String, message: Data, publicKey: String) -> Bool { true }
     }
 
     /// Lets the first counterparty row in and fails on the second, after the propose row is written.

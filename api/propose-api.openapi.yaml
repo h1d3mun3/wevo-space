@@ -3,7 +3,8 @@ info:
   title: WevoSpace Propose API
   description: |
     API for recording and managing multi-party agreements with cryptographic signatures.
-    No authentication tokens required — all state transitions are secured by P-256 ECDSA signature verification.
+    No authentication tokens required — all state transitions are secured by signature verification (P-256 ECDSA or ML-DSA-65).
+    Messages to sign are given for `signatureVersion` 1. Version 2 (ML-DSA-65) is described in `docs/PROPOSE_API.md`.
   version: 1.0.0
   contact:
     name: WevoSpace Team
@@ -47,7 +48,7 @@ paths:
         '201':
           description: Propose created successfully
         '400':
-          description: Invalid proposeId format, or counterpartyPublicKeys is empty
+          description: Invalid proposeId format, counterpartyPublicKeys is empty, unsupported signatureVersion, or keys or values that do not fit it
           content:
             application/json:
               schema:
@@ -113,7 +114,7 @@ paths:
         '200':
           description: Dissolved successfully; transitions to dissolved
         '400':
-          description: The participant's public key has no known signature suite (Unsupported public key (no known signature suite))
+          description: The participant's public key has no known signature suite (Unsupported public key (no known signature suite)), or a value does not fit the signatureVersion of the Propose
           content:
             application/json:
               schema:
@@ -167,7 +168,7 @@ paths:
         '200':
           description: Signed successfully; transitions to signed when all counterparties have signed
         '400':
-          description: Invalid Propose ID, or the participant's public key has no known signature suite (Unsupported public key (no known signature suite))
+          description: Invalid Propose ID, or the participant's public key has no known signature suite (Unsupported public key (no known signature suite)), or a value does not fit the signatureVersion of the Propose
           content:
             application/json:
               schema:
@@ -221,7 +222,7 @@ paths:
         '200':
           description: Signature recorded; transitions to honored when all participants have submitted
         '400':
-          description: The participant's public key has no known signature suite (Unsupported public key (no known signature suite))
+          description: The participant's public key has no known signature suite (Unsupported public key (no known signature suite)), or a value does not fit the signatureVersion of the Propose
           content:
             application/json:
               schema:
@@ -275,7 +276,7 @@ paths:
         '200':
           description: Signature recorded; transitions to parted immediately
         '400':
-          description: The participant's public key has no known signature suite (Unsupported public key (no known signature suite))
+          description: The participant's public key has no known signature suite (Unsupported public key (no known signature suite)), or a value does not fit the signatureVersion of the Propose
           content:
             application/json:
               schema:
@@ -328,7 +329,7 @@ paths:
   /info:
     get:
       summary: Server info
-      description: Returns the protocol name, server version, and peer node URLs. No `/v1` prefix.
+      description: Returns the protocol name, server version, peer node URLs, and accepted signature suites. No `/v1` prefix.
       tags: [Utility]
       responses:
         '200':
@@ -405,6 +406,8 @@ paths:
         Accepts an array of proposes and merges them into the local database.
         Each propose is upserted — existing fields are never overwritten with null,
         and signature fields are only written if currently null (append-only merge).
+        At most 500 proposes and 1 MB per request. A version 2 propose usually takes tens of KB.
+        One with 64 counterparties and all their signatures can exceed 1 MB and cannot be sent here.
         Requires `Authorization: Bearer <SYNC_SECRET>` when `SYNC_SECRET` is configured on the server.
       tags: [NodeSync]
       security:
@@ -464,7 +467,7 @@ components:
           description: Creator's public key (JWK JSON string)
         creatorSignature:
           type: string
-          description: Creator's signature (Base64 / DER format)
+          description: Creator's signature (Base64; DER in version 1, raw bytes in version 2)
         counterparties:
           type: array
           items:
@@ -496,7 +499,8 @@ components:
           description: Current status
         signatureVersion:
           type: integer
-          description: Signature scheme version (current: 1)
+          enum: [1, 2]
+          description: Signed message layout. 1 for P-256 keys, 2 for ML-DSA-65 keys.
         createdAt:
           type: string
           description: Creation timestamp (ISO8601, client-generated)
@@ -558,16 +562,22 @@ components:
           description: Creator's public key (JWK JSON string)
         creatorSignature:
           type: string
-          description: Creator's signature (Base64 / DER format)
+          description: Creator's signature (Base64; DER in version 1, raw bytes in version 2)
         counterpartyPublicKeys:
           type: array
           items:
             type: string
           minItems: 1
-          description: Counterparty public keys (1 or more)
+          maxItems: 64
+          description: Counterparty public keys (1 to 64, of the same suite as the creator's key)
         createdAt:
           type: string
-          description: ISO8601 creation timestamp
+          description: ISO8601 creation timestamp. Version 2 requires the form YYYY-MM-DDTHH:MM:SS.sssZ.
+        signatureVersion:
+          type: integer
+          enum: [1, 2]
+          default: 1
+          description: Signed message layout. 1 for P-256 keys, 2 for ML-DSA-65 keys.
 
     SignInput:
       type: object
@@ -581,10 +591,10 @@ components:
           description: Signer's public key (must be a registered counterparty, JWK JSON string)
         signature:
           type: string
-          description: Signer's signature (Base64 / DER format)
+          description: Signer's signature (Base64; DER in version 1, raw bytes in version 2)
         timestamp:
           type: string
-          description: Operation timestamp (ISO8601)
+          description: Operation timestamp (ISO8601). Version 2 requires the form YYYY-MM-DDTHH:MM:SS.sssZ.
 
     TransitionInput:
       type: object
@@ -598,10 +608,10 @@ components:
           description: Requester's public key (creator or counterparty)
         signature:
           type: string
-          description: Requester's signature (Base64 / DER format)
+          description: Requester's signature (Base64; DER in version 1, raw bytes in version 2)
         timestamp:
           type: string
-          description: Operation timestamp (ISO8601)
+          description: Operation timestamp (ISO8601). Version 2 requires the form YYYY-MM-DDTHH:MM:SS.sssZ.
 
     InfoResponse:
       type: object
@@ -618,6 +628,12 @@ components:
             type: string
           description: URLs of known peer nodes in the cluster (empty array on single-node deployments)
           example: ["https://node-b.example.com", "https://node-c.example.com"]
+        signatureSuites:
+          type: array
+          items:
+            type: string
+          description: IDs of the signature suites the server accepts. If the field is missing, only p256-v1. Ignore unknown IDs.
+          example: ["p256-v1", "mldsa65-v1"]
 
     SyncBatchInput:
       type: array

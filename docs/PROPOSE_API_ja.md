@@ -21,7 +21,7 @@ Proposeは、多者間の合意を暗号署名で記録・管理する仕組み�
 | `id` | UUID | Propose ID（クライアントが生成） |
 | `contentHash` | string | コンテンツのハッシュ値 |
 | `creatorPublicKey` | string | 作成者の公開鍵（JWK JSON文字列） |
-| `creatorSignature` | string | 作成者の署名（Base64 / DER） |
+| `creatorSignature` | string | 作成者の署名（Base64） |
 | `counterparties` | CounterpartyInfo[] | 相手方と各署名のリスト |
 | `honorCreatorSignature` | string? | 作成者のhonor署名 |
 | `honorCreatorTimestamp` | string? | 作成者のhonorタイムスタンプ（ISO8601） |
@@ -29,7 +29,7 @@ Proposeは、多者間の合意を暗号署名で記録・管理する仕組み�
 | `partCreatorTimestamp` | string? | 作成者のpartタイムスタンプ（ISO8601） |
 | `dissolvedAt` | string? | 解消タイムスタンプ（ISO8601） |
 | `status` | string | 状態（下記参照） |
-| `signatureVersion` | integer | 署名スキームバージョン（現行: 1） |
+| `signatureVersion` | integer | 署名対象メッセージの形式。P-256鍵は `1`、ML-DSA-65鍵は `2` |
 | `createdAt` | string | 作成日時（ISO8601、クライアントが生成） |
 | `updatedAt` | string? | 最終更新日時（サーバーが管理） |
 
@@ -70,6 +70,17 @@ dissolved                      parted
 
 ## 署名の仕様
 
+1つのProposeで使う署名スイートは1つです。`signatureVersion` は鍵に対応している必要があり、参加者全員が同じスイートを使います。
+
+| スイートID | `signatureVersion` | アルゴリズム |
+|---|---|---|
+| `p256-v1` | `1`（デフォルト） | P-256 ECDSA |
+| `mldsa65-v1` | `2` | ML-DSA-65（耐量子） |
+
+サーバーが受け付けるスイートは `GET /info` で確認できます。
+
+### バージョン1: `p256-v1`
+
 - 鍵アルゴリズム: **P-256 ECDSA**
 - 公開鍵形式: **JWK（JSON Web Key）** — `crv`、`kty`、`x`、`y` フィールドを含むJSON文字列（x・y は Base64URL エンコードされた32バイトの座標値）
 - 署名形式: Base64エンコードされた **DER形式**
@@ -79,7 +90,7 @@ dissolved                      parted
 {"crv":"P-256","kty":"EC","x":"IrH3k5a8Q2mXvP1nQ7rAbCdEfGhIjKlMnOpQrSt","y":"UvWxYzAaBbCcDdEeFfGgHhIiJjKkLlMmNnOoPp"}
 ```
 
-### 署名対象の文字列
+#### 署名対象の文字列
 
 各操作で署名する文字列は以下の通りです。フィールドは連結のみ（区切り文字なし）。
 
@@ -94,6 +105,20 @@ dissolved                      parted
 > **注意**: `proposeId` は大文字のUUID文字列（例: `550E8400-E29B-41D4-A716-446655440000`）を使用してください。
 >
 > **作成時**: `counterpartyPublicKeys` を辞書順でソートして連結（区切り文字なし）したものを使用します。
+
+### バージョン2: `mldsa65-v1`
+
+- 鍵アルゴリズム: **ML-DSA-65**（pure、コンテキスト文字列は空）
+- 公開鍵形式: `{"alg":"ML-DSA-65","kty":"AKP","pub":"<base64url 2,603文字>"}` と完全に一致する文字列。同じ鍵でも、メンバーの順序違い、空白、パディング、余分なメンバーがあれば拒否します。
+- 署名形式: 3,309バイトの署名を標準Base64でエンコードしたもの（4,412文字）
+- 署名対象: 長さを前置したバイナリのフィールド列。定義は [Decision 0006](decisions/0006-signature-suites-and-post-quantum-migration.md#the-v2-signed-message-layout)（英語）を参照。状態遷移では、`proposed` メッセージ全体のSHA-256ハッシュに署名します。
+
+次の規則は署名より先に検査し、違反は `400` になります。
+
+- `proposeId` はちょうど36文字（`8-4-4-4-12`）。大文字・小文字は問いません。
+- `contentHash` は小文字16進64文字。
+- `createdAt` と `timestamp` は `YYYY-MM-DDTHH:MM:SS.sssZ` 形式で、実在する日時であること（2月30日、24時、うるう秒は拒否）。年の下限はありません。
+- 相手方は1〜64件で、重複は不可。作成者を相手方に含めることはできません。
 
 ### タイムスタンプの信頼境界
 
@@ -124,7 +149,7 @@ dissolved                      parted
 
 ## 1. POST /proposes — Propose作成
 
-作成者が新しいProposeを作成します。`"proposed." + proposeId + contentHash + creatorPublicKey + counterpartyPublicKeys（ソート&結合） + createdAt` に署名します。
+作成者が新しいProposeを作成します。バージョン1では `"proposed." + proposeId + contentHash + creatorPublicKey + counterpartyPublicKeys（ソート&結合） + createdAt` に署名します。
 
 ### リクエストボディ
 
@@ -150,13 +175,14 @@ dissolved                      parted
 | `creatorSignature` | string | ✅ | 作成者の署名 |
 | `counterpartyPublicKeys` | string[] | ✅ | 相手方の公開鍵（1件以上） |
 | `createdAt` | string | ✅ | ISO8601形式の作成日時 |
+| `signatureVersion` | integer | — | `1` または `2`（デフォルト: `1`）。[署名の仕様](#署名の仕様)を参照 |
 
 ### レスポンス
 
 | ステータス | 説明 |
 |---|---|
 | 201 Created | 作成成功 |
-| 400 | `proposeId` の形式が無効、または `counterpartyPublicKeys` が空 |
+| 400 | `proposeId` の形式が無効、`counterpartyPublicKeys` が空、未対応の `signatureVersion`、または鍵や値がそれに合わない |
 | 401 | 署名検証失敗 |
 | 409 Conflict | 同じIDのProposeが既に存在 |
 
@@ -185,7 +211,7 @@ GET /v1/proposes/550E8400-E29B-41D4-A716-446655440000
 
 ## 3. PATCH /proposes/:id/sign — 相手方署名（proposed → 全員署名でsigned）
 
-相手方が `"signed." + proposeId + contentHash + signerPublicKey + timestamp` に署名します。
+バージョン1では、相手方が `"signed." + proposeId + contentHash + signerPublicKey + timestamp` に署名します。
 **全ての** 相手方が署名した時点で `signed` 状態に自動遷移します。
 
 ### リクエストボディ
@@ -209,7 +235,7 @@ GET /v1/proposes/550E8400-E29B-41D4-A716-446655440000
 | ステータス | 説明 |
 |---|---|
 | 200 OK | 署名成功。全相手方が揃えば `signed` 状態に遷移 |
-| 400 | 無効なPropose ID、または参加者の公開鍵が既知の署名スイートに該当しない（`Unsupported public key (no known signature suite)`） |
+| 400 | 無効なPropose ID、または参加者の公開鍵が既知の署名スイートに該当しない（`Unsupported public key (no known signature suite)`）、または値がProposeの `signatureVersion` に合わない |
 | 401 | 署名検証失敗 |
 | 403 Forbidden | `signerPublicKey` が登録済み相手方ではない |
 | 404 | Proposeが見つからない |
@@ -219,7 +245,7 @@ GET /v1/proposes/550E8400-E29B-41D4-A716-446655440000
 
 ## 4. DELETE /proposes/:id — 解消（proposed → dissolved）
 
-作成者またはいずれかの相手方が `"dissolved." + proposeId + contentHash + publicKey + timestamp` に署名して解消します。`proposed` 状態のみ可。
+バージョン1では、作成者またはいずれかの相手方が `"dissolved." + proposeId + contentHash + publicKey + timestamp` に署名して解消します。`proposed` 状態のみ可。
 
 ### リクエストボディ
 
@@ -242,7 +268,7 @@ GET /v1/proposes/550E8400-E29B-41D4-A716-446655440000
 | ステータス | 説明 |
 |---|---|
 | 200 OK | 解消成功、`dissolved` 状態に遷移 |
-| 400 | 参加者の公開鍵が既知の署名スイートに該当しない（`Unsupported public key (no known signature suite)`） |
+| 400 | 参加者の公開鍵が既知の署名スイートに該当しない（`Unsupported public key (no known signature suite)`）、または値がProposeの `signatureVersion` に合わない |
 | 401 | 署名検証失敗 |
 | 403 Forbidden | 参加者以外の公開鍵 |
 | 404 | Proposeが見つからない |
@@ -252,7 +278,7 @@ GET /v1/proposes/550E8400-E29B-41D4-A716-446655440000
 
 ## 5. PATCH /proposes/:id/honor — Honor署名（signed → 全員で honored）
 
-`"honored." + proposeId + contentHash + publicKey + timestamp` に署名します。作成者と**全ての**相手方が揃った時点で `honored` 状態に自動遷移します。
+バージョン1では `"honored." + proposeId + contentHash + publicKey + timestamp` に署名します。作成者と**全ての**相手方が揃った時点で `honored` 状態に自動遷移します。
 
 ### リクエストボディ
 
@@ -269,7 +295,7 @@ GET /v1/proposes/550E8400-E29B-41D4-A716-446655440000
 | ステータス | 説明 |
 |---|---|
 | 200 OK | 署名記録。全員揃えば `honored` に遷移 |
-| 400 | 参加者の公開鍵が既知の署名スイートに該当しない（`Unsupported public key (no known signature suite)`） |
+| 400 | 参加者の公開鍵が既知の署名スイートに該当しない（`Unsupported public key (no known signature suite)`）、または値がProposeの `signatureVersion` に合わない |
 | 401 | 署名検証失敗 |
 | 403 Forbidden | 参加者以外の公開鍵 |
 | 404 | Proposeが見つからない |
@@ -279,7 +305,7 @@ GET /v1/proposes/550E8400-E29B-41D4-A716-446655440000
 
 ## 6. PATCH /proposes/:id/part — Part署名（signed → いずれか1人で即座にparted）
 
-`"parted." + proposeId + contentHash + publicKey + timestamp` に署名します。**いずれかの参加者が送った時点で即座に** `parted` 状態に遷移します。全員分を待ちません。
+バージョン1では `"parted." + proposeId + contentHash + publicKey + timestamp` に署名します。**いずれかの参加者が送った時点で即座に** `parted` 状態に遷移します。全員分を待ちません。
 
 ### リクエストボディ
 
@@ -296,7 +322,7 @@ GET /v1/proposes/550E8400-E29B-41D4-A716-446655440000
 | ステータス | 説明 |
 |---|---|
 | 200 OK | 署名記録。即座に `parted` へ遷移 |
-| 400 | 参加者の公開鍵が既知の署名スイートに該当しない（`Unsupported public key (no known signature suite)`） |
+| 400 | 参加者の公開鍵が既知の署名スイートに該当しない（`Unsupported public key (no known signature suite)`）、または値がProposeの `signatureVersion` に合わない |
 | 401 | 署名検証失敗 |
 | 403 Forbidden | 参加者以外の公開鍵 |
 | 404 | Proposeが見つからない |
@@ -327,7 +353,7 @@ GET /health
 
 ### GET /info — サーバー情報
 
-プロトコル名、サーバーバージョン、クラスター内のピアノードURLを返します。バージョンプレフィックスなし（`/v1` 不要）。
+プロトコル名、サーバーバージョン、クラスター内のピアノードURL、サーバーが受け付ける署名スイートを返します。バージョンプレフィックスなし（`/v1` 不要）。
 
 ```
 GET /info
@@ -339,11 +365,14 @@ GET /info
 {
   "protocol": "wevo",
   "version": "0.2.0",
-  "peers": ["https://node-b.example.com", "https://node-c.example.com"]
+  "peers": ["https://node-b.example.com", "https://node-c.example.com"],
+  "signatureSuites": ["p256-v1", "mldsa65-v1"]
 }
 ```
 
 シングルノード構成の場合、`peers` は空配列になります。
+
+`signatureSuites` を返さないサーバーは `p256-v1` だけを受け付けます。知らないIDは無視してください。
 
 ---
 
@@ -397,6 +426,8 @@ Authorization: Bearer <SYNC_SECRET>
 
 Proposeの配列を受け取り、ローカルDBにマージします。各Proposeはupsert方式で処理されます。既存フィールドをnullで上書きすることはなく、署名フィールドはnullの場合にのみ書き込みます（append-onlyマージ）。
 
+1バッチは最大500件で、他のリクエストと同じく最大1 MBです。バージョン2のProposeは通常1件で数十KBあるため、1バッチに入る件数は少なくなります。相手方が64件で全員の署名がそろったProposeは、1件だけで1 MBを超えることがあります。その場合このエンドポイントでは送れませんが、`GET /v1/sync/proposes` では通常どおり取得できます。規則に合わないレコードは、エラーを返さずに読み飛ばします。
+
 **リクエストボディ**
 
 ```json
@@ -411,7 +442,7 @@ Proposeの配列を受け取り、ローカルDBにマージします。各Propo
 | ステータス | 説明 |
 |---|---|
 | 200 OK | バッチを受理してマージ完了 |
-| 400 | リクエストボディが不正 |
+| 400 | リクエストボディが不正、または500件を超えている |
 | 401 | `Authorization` ヘッダーが不正または欠落（`SYNC_SECRET` 設定時） |
 
 ---

@@ -1,4 +1,3 @@
-import Crypto
 import Fluent
 import Vapor
 
@@ -84,46 +83,31 @@ struct ProposeController: RouteCollection {
             throw Abort(.badRequest, reason: "Invalid proposeId format")
         }
 
-        guard !input.counterpartyPublicKeys.isEmpty else {
-            throw Abort(.badRequest, reason: "counterpartyPublicKeys must contain at least one entry")
-        }
-
-        // Bound the counterparty set: a single self-signed request could otherwise carry tens of
-        // thousands of entries and trigger that many row inserts (storage/CPU amplification DoS).
-        guard input.counterpartyPublicKeys.count <= ProposeController.maxCounterparties else {
-            throw Abort(.badRequest, reason: "Too many counterparties (max \(ProposeController.maxCounterparties))")
-        }
-        guard Set(input.counterpartyPublicKeys).count == input.counterpartyPublicKeys.count else {
-            throw Abort(.badRequest, reason: "counterpartyPublicKeys must not contain duplicates")
-        }
-        guard ProposeController.isValidJWK(input.creatorPublicKey) else {
-            throw Abort(.badRequest, reason: "Invalid creator public key (expected P-256 JWK)")
-        }
-        for key in input.counterpartyPublicKeys where !ProposeController.isValidJWK(key) {
-            throw Abort(.badRequest, reason: "Invalid counterparty public key (expected P-256 JWK)")
-        }
-
-        guard TimestampFormat.isValid(input.createdAt) else {
-            throw Abort(.badRequest, reason: "Invalid createdAt format (expected ISO 8601 date-time with time zone)")
-        }
+        let signatureVersion = input.signatureVersion ?? 1
+        let messages = try NewProposeRules.check(
+            signatureVersion: signatureVersion,
+            proposeId: proposeId,
+            signedProposeId: input.proposeId,
+            contentHash: input.contentHash,
+            creatorPublicKey: input.creatorPublicKey,
+            counterpartyPublicKeys: input.counterpartyPublicKeys,
+            createdAt: input.createdAt
+        )
 
         // Duplicate check
         if try await Propose.find(proposeId, on: req.db) != nil {
             throw Abort(.conflict, reason: "A Propose with the same ID already exists")
         }
 
-        // Signature verification (v1):
-        // "proposed." + proposeId + contentHash + creatorPublicKey + counterpartyPublicKeys(sorted & joined) + createdAt
-        let sortedKeys = input.counterpartyPublicKeys.sorted().joined()
-        let message = "proposed." + input.proposeId + input.contentHash + input.creatorPublicKey + sortedKeys + input.createdAt
-        try verifySignature(publicKey: input.creatorPublicKey, signature: input.creatorSignature, message: message)
+        try verifySignature(publicKey: input.creatorPublicKey, signature: input.creatorSignature, message: messages.proposed, version: signatureVersion)
 
         let propose = Propose(
             id: proposeId,
             contentHash: input.contentHash,
             creatorPublicKey: input.creatorPublicKey,
             creatorSignature: input.creatorSignature,
-            createdAt: input.createdAt
+            createdAt: input.createdAt,
+            signatureVersion: signatureVersion
         )
         let counterparties = input.counterpartyPublicKeys.map {
             ProposeCounterparty(proposeID: proposeId, publicKey: $0)
@@ -188,9 +172,8 @@ struct ProposeController: RouteCollection {
             throw Abort(.conflict, reason: "Only a propose in 'proposed' state can be signed (current: \(propose.status))")
         }
 
-        // Signature verification: "signed." + proposeId + contentHash + signerPublicKey + timestamp
-        let message = "signed." + propose.id!.uuidString + propose.contentHash + input.signerPublicKey + input.timestamp
-        try verifySignature(publicKey: input.signerPublicKey, signature: input.signature, message: message)
+        let message = try propose.signedMessages().transition(.signed, signer: input.signerPublicKey, timestamp: input.timestamp)
+        try verifySignature(publicKey: input.signerPublicKey, signature: input.signature, message: message, version: propose.signatureVersion)
 
         counterparty.signSignature = input.signature
         counterparty.signTimestamp = input.timestamp
@@ -236,9 +219,8 @@ struct ProposeController: RouteCollection {
             throw Abort(.conflict, reason: "Only a propose in 'proposed' or 'dissolved' state can accept a dissolve signature (current: \(propose.status))")
         }
 
-        // Signature verification (v1): "dissolved." + proposeId + contentHash + signerPublicKey + timestamp
-        let message = "dissolved." + propose.id!.uuidString + propose.contentHash + input.publicKey + input.timestamp
-        try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message)
+        let message = try propose.signedMessages().transition(.dissolved, signer: input.publicKey, timestamp: input.timestamp)
+        try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message, version: propose.signatureVersion)
 
         if isCreator {
             propose.creatorDissolveSignature = input.signature
@@ -296,9 +278,8 @@ struct ProposeController: RouteCollection {
             throw Abort(.conflict, reason: "Only a propose in 'signed' state can be honored (current: \(propose.status))")
         }
 
-        // Signature verification (v1): "honored." + proposeId + contentHash + signerPublicKey + timestamp
-        let message = "honored." + propose.id!.uuidString + propose.contentHash + input.publicKey + input.timestamp
-        try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message)
+        let message = try propose.signedMessages().transition(.honored, signer: input.publicKey, timestamp: input.timestamp)
+        try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message, version: propose.signatureVersion)
 
         if isCreator {
             propose.honorCreatorSignature = input.signature
@@ -350,9 +331,8 @@ struct ProposeController: RouteCollection {
             throw Abort(.conflict, reason: "Only a propose in 'signed' or 'parted' state can accept a part signature (current: \(propose.status))")
         }
 
-        // Signature verification (v1): "parted." + proposeId + contentHash + signerPublicKey + timestamp
-        let message = "parted." + propose.id!.uuidString + propose.contentHash + input.publicKey + input.timestamp
-        try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message)
+        let message = try propose.signedMessages().transition(.parted, signer: input.publicKey, timestamp: input.timestamp)
+        try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message, version: propose.signatureVersion)
 
         if isCreator {
             propose.partCreatorSignature = input.signature
@@ -384,42 +364,23 @@ struct ProposeController: RouteCollection {
         try await propose.save(on: db)
     }
 
-    // MARK: - Limits
-
-    /// Upper bound on counterparties per propose, applied on both the public create path and the
-    /// sync ingest path, to prevent storage/CPU amplification from a single request.
-    static let maxCounterparties = 64
-
-    /// True if `key` is a P-256 public key in JWK form: `kty` "EC", `crv` "P-256", and 32-byte
-    /// base64url `x`/`y` coordinates that make up a valid public key.
-    static func isValidJWK(_ key: String) -> Bool {
-        struct Fields: Decodable {
-            let kty: String
-            let crv: String
-            let x: String
-            let y: String
-        }
-        guard let jwk = try? JSONDecoder().decode(Fields.self, from: Data(key.utf8)),
-              jwk.kty == "EC", jwk.crv == "P-256",
-              let x = Data(base64URLEncoded: jwk.x), x.count == 32,
-              let y = Data(base64URLEncoded: jwk.y), y.count == 32 else {
-            return false
-        }
-        // Only the X9.63 initializer checks the point on every platform (CryptoKit's raw one does not).
-        return (try? P256.Signing.PublicKey(x963Representation: Data([0x04]) + x + y)) != nil
-    }
-
     // MARK: - Signature Verification Helper
 
-    private func verifySignature(publicKey: String, signature: String, message: String) throws {
-        guard SignatureSuite(publicKey: publicKey) != nil else {
+    /// `version` is the signature version of the propose, which selected the layout of `message`.
+    private func verifySignature(publicKey: String, signature: String, message: Data, version: Int) throws {
+        guard let suite = SignatureSuite(publicKey: publicKey) else {
             throw Abort(.badRequest, reason: "Unsupported public key (no known signature suite)")
         }
-        guard let jsonData = publicKey.data(using: .utf8),
-              let jwk = try? JSONDecoder().decode(JWKPublicKey.self, from: jsonData),
-              Data(base64URLEncoded: jwk.x) != nil,
-              Data(base64URLEncoded: jwk.y) != nil else {
-            throw Abort(.badRequest, reason: "Invalid JWK public key format")
+        guard suite.signatureVersion == version else {
+            throw Abort(.badRequest, reason: "Public key does not fit signatureVersion \(version)")
+        }
+        // A stored p256-v1 key was not necessarily checked when it was stored.
+        if suite == .p256V1 {
+            guard let jwk = try? JSONDecoder().decode(JWKPublicKey.self, from: Data(publicKey.utf8)),
+                  Data(base64URLEncoded: jwk.x) != nil,
+                  Data(base64URLEncoded: jwk.y) != nil else {
+                throw Abort(.badRequest, reason: "Invalid JWK public key format")
+            }
         }
         guard SuiteSignatureVerifier().verify(signature: signature, message: message, publicKey: publicKey) else {
             throw Abort(.unauthorized, reason: "Signature verification failed")

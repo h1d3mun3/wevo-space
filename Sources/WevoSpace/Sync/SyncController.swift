@@ -53,8 +53,8 @@ struct SyncController: RouteCollection {
         try checkAuth(req)
 
         let incoming = try req.content.decode([ProposeResponse].self)
-        // Cap the batch so a single request cannot force an unbounded number of ECDSA
-        // verifications and DB writes (matches the sync pull page size).
+        // Cap the batch so a single request cannot force an unbounded number of signature
+        // verifications and DB writes.
         guard incoming.count <= 500 else {
             throw Abort(.badRequest, reason: "Batch too large (max 500 proposes)")
         }

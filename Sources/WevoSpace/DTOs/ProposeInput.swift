@@ -8,4 +8,5 @@ struct CreateProposeInput: Content {
     let creatorSignature: String
     let counterpartyPublicKeys: [String]  // One or more counterparties
     let createdAt: String
+    var signatureVersion: Int? = nil  // Absent means 1
 }

@@ -9,7 +9,7 @@
 ## Features
 
 ### 🔒 セキュリティ
-- **署名検証**: P-256 ECDSA による全状態遷移の検証
+- **署名検証**: P-256 ECDSA または ML-DSA-65 による全状態遷移の検証
 - **レート制限**: IPアドレスごとに60リクエスト/分
 - **リクエストサイズ制限**: 最大1MB/リクエスト
 - **重複チェック**: Propose IDの重複を防止
@@ -50,7 +50,7 @@ dissolved                       parted
 
 ### 必要環境
 
-- Swift 6.1 以降
+- Swift 6.1 以降（Mac の場合は macOS 26 以降と Xcode 26 以降）
 - PostgreSQL 12+（本番環境）
 - Docker & Docker Compose（任意、ローカルPostgreSQL用）
 
@@ -162,7 +162,7 @@ app.routes.defaultMaxBodySize = "1mb"
 
 ### セキュリティ原則
 
-1. 全状態遷移は P-256 ECDSA 署名検証で担保
+1. 全状態遷移は署名検証（P-256 ECDSA または ML-DSA-65）で担保
 2. 認証トークン不要 — 公開鍵が参加者であることを署名で証明
 3. サーバーはステートレスな検証のみ担当
 
