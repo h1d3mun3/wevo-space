@@ -96,7 +96,7 @@ struct ProposeController: RouteCollection {
             throw Abort(.conflict, reason: "A Propose with the same ID already exists")
         }
 
-        try verifySignature(publicKey: input.creatorPublicKey, signature: input.creatorSignature, message: messages.proposed)
+        try verifySignature(publicKey: input.creatorPublicKey, signature: input.creatorSignature, message: messages.proposed, version: 1)
 
         let propose = Propose(
             id: proposeId,
@@ -169,7 +169,7 @@ struct ProposeController: RouteCollection {
         }
 
         let message = try propose.signedMessages().transition(.signed, signer: input.signerPublicKey, timestamp: input.timestamp)
-        try verifySignature(publicKey: input.signerPublicKey, signature: input.signature, message: message)
+        try verifySignature(publicKey: input.signerPublicKey, signature: input.signature, message: message, version: propose.signatureVersion)
 
         counterparty.signSignature = input.signature
         counterparty.signTimestamp = input.timestamp
@@ -216,7 +216,7 @@ struct ProposeController: RouteCollection {
         }
 
         let message = try propose.signedMessages().transition(.dissolved, signer: input.publicKey, timestamp: input.timestamp)
-        try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message)
+        try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message, version: propose.signatureVersion)
 
         if isCreator {
             propose.creatorDissolveSignature = input.signature
@@ -275,7 +275,7 @@ struct ProposeController: RouteCollection {
         }
 
         let message = try propose.signedMessages().transition(.honored, signer: input.publicKey, timestamp: input.timestamp)
-        try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message)
+        try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message, version: propose.signatureVersion)
 
         if isCreator {
             propose.honorCreatorSignature = input.signature
@@ -328,7 +328,7 @@ struct ProposeController: RouteCollection {
         }
 
         let message = try propose.signedMessages().transition(.parted, signer: input.publicKey, timestamp: input.timestamp)
-        try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message)
+        try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message, version: propose.signatureVersion)
 
         if isCreator {
             propose.partCreatorSignature = input.signature
@@ -362,15 +362,21 @@ struct ProposeController: RouteCollection {
 
     // MARK: - Signature Verification Helper
 
-    private func verifySignature(publicKey: String, signature: String, message: Data) throws {
-        guard SignatureSuite(publicKey: publicKey) != nil else {
+    /// `version` is the signature version of the propose, which selected the layout of `message`.
+    private func verifySignature(publicKey: String, signature: String, message: Data, version: Int) throws {
+        guard let suite = SignatureSuite(publicKey: publicKey) else {
             throw Abort(.badRequest, reason: "Unsupported public key (no known signature suite)")
         }
-        guard let jsonData = publicKey.data(using: .utf8),
-              let jwk = try? JSONDecoder().decode(JWKPublicKey.self, from: jsonData),
-              Data(base64URLEncoded: jwk.x) != nil,
-              Data(base64URLEncoded: jwk.y) != nil else {
-            throw Abort(.badRequest, reason: "Invalid JWK public key format")
+        guard suite.signatureVersion == version else {
+            throw Abort(.badRequest, reason: "Public key does not fit signatureVersion \(version)")
+        }
+        // A stored p256-v1 key was not necessarily checked when it was stored.
+        if suite == .p256V1 {
+            guard let jwk = try? JSONDecoder().decode(JWKPublicKey.self, from: Data(publicKey.utf8)),
+                  Data(base64URLEncoded: jwk.x) != nil,
+                  Data(base64URLEncoded: jwk.y) != nil else {
+                throw Abort(.badRequest, reason: "Invalid JWK public key format")
+            }
         }
         guard SuiteSignatureVerifier().verify(signature: signature, message: message, publicKey: publicKey) else {
             throw Abort(.unauthorized, reason: "Signature verification failed")
