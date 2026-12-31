@@ -367,7 +367,7 @@ actor SyncService {
             logger.warning("[Sync] propose \(idStr): counterparties must be non-empty and distinct — skipped")
             return
         }
-        guard ([creatorKey] + counterpartyKeys).allSatisfy(ProposeController.isValidJWK) else {
+        guard ([creatorKey] + counterpartyKeys).allSatisfy(SignatureSuite.p256V1.isValidForNewPropose(publicKey:)) else {
             logger.warning("[Sync] propose \(idStr): invalid public key format — skipped")
             return
         }

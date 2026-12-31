@@ -1,4 +1,3 @@
-import Crypto
 import Fluent
 import Vapor
 
@@ -96,10 +95,10 @@ struct ProposeController: RouteCollection {
         guard Set(input.counterpartyPublicKeys).count == input.counterpartyPublicKeys.count else {
             throw Abort(.badRequest, reason: "counterpartyPublicKeys must not contain duplicates")
         }
-        guard ProposeController.isValidJWK(input.creatorPublicKey) else {
+        guard SignatureSuite.p256V1.isValidForNewPropose(publicKey: input.creatorPublicKey) else {
             throw Abort(.badRequest, reason: "Invalid creator public key (expected P-256 JWK)")
         }
-        for key in input.counterpartyPublicKeys where !ProposeController.isValidJWK(key) {
+        for key in input.counterpartyPublicKeys where !SignatureSuite.p256V1.isValidForNewPropose(publicKey: key) {
             throw Abort(.badRequest, reason: "Invalid counterparty public key (expected P-256 JWK)")
         }
 
@@ -388,25 +387,6 @@ struct ProposeController: RouteCollection {
     /// Upper bound on counterparties per propose, applied on both the public create path and the
     /// sync ingest path, to prevent storage/CPU amplification from a single request.
     static let maxCounterparties = 64
-
-    /// True if `key` is a P-256 public key in JWK form: `kty` "EC", `crv` "P-256", and 32-byte
-    /// base64url `x`/`y` coordinates that make up a valid public key.
-    static func isValidJWK(_ key: String) -> Bool {
-        struct Fields: Decodable {
-            let kty: String
-            let crv: String
-            let x: String
-            let y: String
-        }
-        guard let jwk = try? JSONDecoder().decode(Fields.self, from: Data(key.utf8)),
-              jwk.kty == "EC", jwk.crv == "P-256",
-              let x = Data(base64URLEncoded: jwk.x), x.count == 32,
-              let y = Data(base64URLEncoded: jwk.y), y.count == 32 else {
-            return false
-        }
-        // Only the X9.63 initializer checks the point on every platform (CryptoKit's raw one does not).
-        return (try? P256.Signing.PublicKey(x963Representation: Data([0x04]) + x + y)) != nil
-    }
 
     // MARK: - Signature Verification Helper
 

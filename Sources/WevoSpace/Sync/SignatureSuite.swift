@@ -1,3 +1,4 @@
+import Crypto
 import Foundation
 
 /// The signature algorithm family of a public key (see Decision 0006).
@@ -33,5 +34,32 @@ enum SignatureSuite: String {
         switch self {
         case .p256V1: P256SignatureVerifier()
         }
+    }
+
+    /// Whether a new propose may use `publicKey` with this suite. For `p256-v1` this is stricter
+    /// than verification, which also takes the untagged keys of stored records.
+    func isValidForNewPropose(publicKey: String) -> Bool {
+        switch self {
+        case .p256V1: Self.isTaggedP256Key(publicKey)
+        }
+    }
+
+    /// `kty` "EC", `crv` "P-256", and 32-byte base64url `x`/`y` coordinates that make up a valid
+    /// public key.
+    private static func isTaggedP256Key(_ key: String) -> Bool {
+        struct Fields: Decodable {
+            let kty: String
+            let crv: String
+            let x: String
+            let y: String
+        }
+        guard let jwk = try? JSONDecoder().decode(Fields.self, from: Data(key.utf8)),
+              jwk.kty == "EC", jwk.crv == "P-256",
+              let x = Data(base64URLEncoded: jwk.x), x.count == 32,
+              let y = Data(base64URLEncoded: jwk.y), y.count == 32 else {
+            return false
+        }
+        // Only the X9.63 initializer checks the point on every platform (CryptoKit's raw one does not).
+        return (try? P256.Signing.PublicKey(x963Representation: Data([0x04]) + x + y)) != nil
     }
 }
