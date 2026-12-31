@@ -369,9 +369,11 @@ actor SyncService {
             return
         }
 
-        let messages: SignedMessageV1
+        let messages: any SignedMessages
         do {
             messages = try NewProposeRules.check(
+                signatureVersion: incoming.signatureVersion,
+                proposeId: incoming.id,
                 signedProposeId: idStr,
                 contentHash: hash,
                 creatorPublicKey: creatorKey,
@@ -399,7 +401,10 @@ actor SyncService {
         )
 
         func isValid(_ signature: String, _ transition: SignedTransition, publicKey: String, timestamp: String) -> Bool {
-            let message = messages.transition(transition, signer: publicKey, timestamp: timestamp)
+            // Throws when the timestamp does not have the form that the signature version requires.
+            guard let message = try? messages.transition(transition, signer: publicKey, timestamp: timestamp) else {
+                return false
+            }
             return verifier.verify(signature: signature, message: message, publicKey: publicKey)
         }
 

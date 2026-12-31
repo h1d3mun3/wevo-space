@@ -8,14 +8,21 @@ enum NewProposeRules {
     static let maxCounterparties = 64
 
     /// Checks everything but the signature, and returns the messages to verify signatures with.
-    /// - Parameter signedProposeId: The propose ID as the creator signed it.
+    /// All keys must belong to the suite of `signatureVersion`, so a propose never mixes suites.
+    /// - Parameter signedProposeId: The propose ID as the creator signed it. Only v1 signs the text;
+    ///   v2 only checks its form.
     static func check(
+        signatureVersion: Int,
+        proposeId: UUID,
         signedProposeId: String,
         contentHash: String,
         creatorPublicKey: String,
         counterpartyPublicKeys: [String],
         createdAt: String
-    ) throws -> SignedMessageV1 {
+    ) throws -> any SignedMessages {
+        guard let suite = SignatureSuite(signatureVersion: signatureVersion) else {
+            throw Abort(.badRequest, reason: "Unsupported signatureVersion \(signatureVersion)")
+        }
         guard !counterpartyPublicKeys.isEmpty else {
             throw Abort(.badRequest, reason: "counterpartyPublicKeys must contain at least one entry")
         }
@@ -25,21 +32,38 @@ enum NewProposeRules {
         guard Set(counterpartyPublicKeys).count == counterpartyPublicKeys.count else {
             throw Abort(.badRequest, reason: "counterpartyPublicKeys must not contain duplicates")
         }
-        guard SignatureSuite.p256V1.isValidForNewPropose(publicKey: creatorPublicKey) else {
-            throw Abort(.badRequest, reason: "Invalid creator public key (expected P-256 JWK)")
+
+        switch suite {
+        case .p256V1:
+            guard suite.isValidForNewPropose(publicKey: creatorPublicKey) else {
+                throw Abort(.badRequest, reason: "Invalid creator public key (expected P-256 JWK)")
+            }
+            guard counterpartyPublicKeys.allSatisfy(suite.isValidForNewPropose(publicKey:)) else {
+                throw Abort(.badRequest, reason: "Invalid counterparty public key (expected P-256 JWK)")
+            }
+            guard TimestampFormat.isValid(createdAt) else {
+                throw Abort(.badRequest, reason: "Invalid createdAt format (expected ISO 8601 date-time with time zone)")
+            }
+            return SignedMessageV1(
+                proposeId: signedProposeId,
+                contentHash: contentHash,
+                creatorPublicKey: creatorPublicKey,
+                counterpartyPublicKeys: counterpartyPublicKeys,
+                createdAt: createdAt
+            )
+        case .mldsa65V1:
+            // UUID(uuidString:) is not strict on macOS: it ignores everything after a NUL.
+            guard signedProposeId.utf8.count == 36 else {
+                throw Abort(.badRequest, reason: "Invalid proposeId format")
+            }
+            // Checks the other rules of v2 itself.
+            return try SignedMessageV2(
+                proposeId: proposeId,
+                contentHash: contentHash,
+                creatorPublicKey: creatorPublicKey,
+                counterpartyPublicKeys: counterpartyPublicKeys,
+                createdAt: createdAt
+            )
         }
-        guard counterpartyPublicKeys.allSatisfy(SignatureSuite.p256V1.isValidForNewPropose(publicKey:)) else {
-            throw Abort(.badRequest, reason: "Invalid counterparty public key (expected P-256 JWK)")
-        }
-        guard TimestampFormat.isValid(createdAt) else {
-            throw Abort(.badRequest, reason: "Invalid createdAt format (expected ISO 8601 date-time with time zone)")
-        }
-        return SignedMessageV1(
-            proposeId: signedProposeId,
-            contentHash: contentHash,
-            creatorPublicKey: creatorPublicKey,
-            counterpartyPublicKeys: counterpartyPublicKeys,
-            createdAt: createdAt
-        )
     }
 }

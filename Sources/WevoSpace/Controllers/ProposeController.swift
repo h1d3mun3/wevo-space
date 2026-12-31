@@ -83,7 +83,10 @@ struct ProposeController: RouteCollection {
             throw Abort(.badRequest, reason: "Invalid proposeId format")
         }
 
+        let signatureVersion = input.signatureVersion ?? 1
         let messages = try NewProposeRules.check(
+            signatureVersion: signatureVersion,
+            proposeId: proposeId,
             signedProposeId: input.proposeId,
             contentHash: input.contentHash,
             creatorPublicKey: input.creatorPublicKey,
@@ -96,14 +99,15 @@ struct ProposeController: RouteCollection {
             throw Abort(.conflict, reason: "A Propose with the same ID already exists")
         }
 
-        try verifySignature(publicKey: input.creatorPublicKey, signature: input.creatorSignature, message: messages.proposed, version: 1)
+        try verifySignature(publicKey: input.creatorPublicKey, signature: input.creatorSignature, message: messages.proposed, version: signatureVersion)
 
         let propose = Propose(
             id: proposeId,
             contentHash: input.contentHash,
             creatorPublicKey: input.creatorPublicKey,
             creatorSignature: input.creatorSignature,
-            createdAt: input.createdAt
+            createdAt: input.createdAt,
+            signatureVersion: signatureVersion
         )
         let counterparties = input.counterpartyPublicKeys.map {
             ProposeCounterparty(proposeID: proposeId, publicKey: $0)
