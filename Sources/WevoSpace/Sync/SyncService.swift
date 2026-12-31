@@ -57,10 +57,11 @@ actor SyncService {
         let syncStartedAt = Date()
 
         // Load last checkpoint from DB
+        let checkpointKey = SyncCheckpoint.key(peerURL: peerURL)
         let checkpoint: SyncCheckpoint?
         do {
             checkpoint = try await SyncCheckpoint.query(on: app.db)
-                .filter(\.$peerURL == peerURL)
+                .filter(\.$key == checkpointKey)
                 .first()
         } catch {
             app.logger.error("[Sync] \(peerURL): failed to load checkpoint — \(error)")
@@ -145,7 +146,7 @@ actor SyncService {
                 existing.lastSyncAt = newCheckpoint
                 try await existing.save(on: app.db)
             } else {
-                try await SyncCheckpoint(peerURL: peerURL, lastSyncAt: newCheckpoint).save(on: app.db)
+                try await SyncCheckpoint(key: checkpointKey, lastSyncAt: newCheckpoint).save(on: app.db)
             }
         } catch {
             app.logger.error("[Sync] \(peerURL): failed to persist checkpoint — \(error)")
