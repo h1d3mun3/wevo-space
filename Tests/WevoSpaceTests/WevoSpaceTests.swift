@@ -39,6 +39,7 @@ struct WevoSpaceTests {
                 let body = try? res.content.decode(InfoResponse.self)
                 #expect(body?.protocolName == "wevo")
                 #expect(body?.version == "2.0.1")
+                #expect(body?.signatureSuites == ["p256-v1", "mldsa65-v1"])
             })
         }
     }

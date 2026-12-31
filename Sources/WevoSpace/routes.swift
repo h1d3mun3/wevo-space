@@ -5,11 +5,14 @@ struct InfoResponse: Content {
     let protocolName: String
     let version: String
     let peers: [String]
+    /// IDs of the suites this server accepts. Servers without this field accept `p256-v1` only.
+    let signatureSuites: [String]
 
     enum CodingKeys: String, CodingKey {
         case protocolName = "protocol"
         case version
         case peers
+        case signatureSuites
     }
 }
 
@@ -28,7 +31,8 @@ func routes(_ app: Application) throws {
         return InfoResponse(
             protocolName: "wevo",
             version: "2.0.1",
-            peers: app.syncService?.peers ?? []
+            peers: app.syncService?.peers ?? [],
+            signatureSuites: SignatureSuite.allCases.map(\.rawValue)
         )
     }
 
