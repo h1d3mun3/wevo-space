@@ -49,6 +49,7 @@ struct SyncServiceTests {
         private let pages: [[ProposeResponse]]
         private(set) var callCount = 0
         private(set) var capturedOffsets: [Int] = []
+        private(set) var capturedLimits: Set<Int> = []
 
         init(pages: [[ProposeResponse]]) {
             self.pages = pages
@@ -56,6 +57,7 @@ struct SyncServiceTests {
 
         func fetchProposes(from peerURL: String, after: Date?, limit: Int, offset: Int) async throws -> [ProposeResponse] {
             capturedOffsets.append(offset)
+            capturedLimits.insert(limit)
             let index = callCount
             callCount += 1
             guard index < pages.count else { return [] }
@@ -114,9 +116,9 @@ struct SyncServiceTests {
     @Test("Fetches multiple pages and merges all records")
     func testFetchesMultiplePagesAndMergesAll() async throws {
         try await withApp { app in
-            // 1200 records in 3 pages, each overlapping the previous one by 50
-            let all = try makePage(count: 1200)
-            let mock = MockSyncPeerClient(pages: [Array(all[0..<500]), Array(all[450..<950]), Array(all[900..<1200])])
+            // 240 records in 3 pages, each overlapping the previous one by 10
+            let all = try makePage(count: 240)
+            let mock = MockSyncPeerClient(pages: [Array(all[0..<100]), Array(all[90..<190]), Array(all[180..<240])])
 
             let service = SyncService(app: app, peers: ["https://node-b.example.com"], syncSecret: nil, peerClient: mock, verifier: AcceptAllVerifier())
             await service.pullFromAllPeers()
@@ -125,10 +127,11 @@ struct SyncServiceTests {
             let offsets = await mock.capturedOffsets
 
             #expect(fetchCallCount == 3)
-            #expect(offsets == [0, 450, 900])
+            #expect(offsets == [0, 90, 180])
+            #expect(await mock.capturedLimits == [100])
 
             let dbCount = try await Propose.query(on: app.db).count()
-            #expect(dbCount == 1200)
+            #expect(dbCount == 240)
         }
     }
 
@@ -152,9 +155,9 @@ struct SyncServiceTests {
     @Test("Stops at exact page size boundary when the last page has nothing new")
     func testStopsAtPageBoundaryWithNothingNew() async throws {
         try await withApp { app in
-            // Exactly 500 records — fetches page 1 (500), then page 2 (the 50 that overlap) and stops
-            let page1 = try makePage(count: 500)
-            let page2 = Array(page1.suffix(50))
+            // Exactly 100 records — fetches page 1 (100), then page 2 (the 10 that overlap) and stops
+            let page1 = try makePage(count: 100)
+            let page2 = Array(page1.suffix(10))
             let mock = MockSyncPeerClient(pages: [page1, page2])
 
             let service = SyncService(app: app, peers: ["https://node-b.example.com"], syncSecret: nil, peerClient: mock, verifier: AcceptAllVerifier())
@@ -164,7 +167,7 @@ struct SyncServiceTests {
             #expect(fetchCallCount == 2)
 
             let dbCount = try await Propose.query(on: app.db).count()
-            #expect(dbCount == 500)
+            #expect(dbCount == 100)
         }
     }
 

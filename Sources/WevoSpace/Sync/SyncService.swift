@@ -15,6 +15,9 @@ actor SyncService {
     private let maxPagesPerCycle: Int
     private let maxSecondsPerPeer: TimeInterval
 
+    /// Records requested from a peer at a time. A v2 record is tens of KB, a v1 record about 1 KB.
+    static let defaultPageSize = 100
+
     /// Every pull starts this long before the checkpoint, to handle clock skew and records that
     /// become visible on the peer a little after their updatedAt.
     private static let checkpointRewind: TimeInterval = 60
@@ -23,7 +26,7 @@ actor SyncService {
     private static let resumeOverlap: TimeInterval = 2
 
     init(app: Application, peers: [String], syncSecret: String?, verifier: any SignatureVerifier = SuiteSignatureVerifier(),
-         pageSize: Int = 500, maxPagesPerCycle: Int = 200, maxSecondsPerPeer: TimeInterval = 30) {
+         pageSize: Int = SyncService.defaultPageSize, maxPagesPerCycle: Int = 200, maxSecondsPerPeer: TimeInterval = 30) {
         self.app = app
         self.peers = peers
         self.syncSecret = syncSecret
@@ -36,7 +39,7 @@ actor SyncService {
 
     /// Initializer for testing: accepts injected SyncPeerFetching and SignatureVerifier implementations.
     init(app: Application, peers: [String], syncSecret: String?, peerClient: some SyncPeerFetching, verifier: any SignatureVerifier = SuiteSignatureVerifier(),
-         pageSize: Int = 500, maxPagesPerCycle: Int = 200, maxSecondsPerPeer: TimeInterval = 30) {
+         pageSize: Int = SyncService.defaultPageSize, maxPagesPerCycle: Int = 200, maxSecondsPerPeer: TimeInterval = 30) {
         self.app = app
         self.peers = peers
         self.syncSecret = syncSecret

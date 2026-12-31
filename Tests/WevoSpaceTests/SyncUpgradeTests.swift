@@ -13,10 +13,18 @@ struct SyncUpgradeTests {
     /// Answers like GET /v1/sync/proposes, with times cut to whole seconds as they are on the wire.
     private actor Peer: SyncPeerFetching {
         private var records: [ProposeResponse] = []
+        private var remainingRequests: Int?
 
         func add(_ record: ProposeResponse) { records.append(record) }
 
+        /// Requests answered before the peer starts to fail; nil means it never fails.
+        func allowRequests(_ count: Int?) { remainingRequests = count }
+
         func fetchProposes(from peerURL: String, after: Date?, limit: Int, offset: Int) async throws -> [ProposeResponse] {
+            if let remaining = remainingRequests {
+                guard remaining > 0 else { throw Abort(.tooManyRequests) }
+                remainingRequests = remaining - 1
+            }
             let cutoff = after.map { Date(timeIntervalSince1970: $0.timeIntervalSince1970.rounded(.down)) } ?? .distantPast
             let matching = records
                 .filter { $0.updatedAt! > cutoff }
@@ -161,6 +169,31 @@ struct SyncUpgradeTests {
             try await SyncCheckpoint.query(on: app.db).delete()
             await pull(from: peer, on: app)
             #expect(try await snapshot() == before)
+        }
+    }
+
+    @Test("A large refetch completes over several cycles when each one stops early")
+    func largeRefetch() async throws {
+        try await withTestApp { app in
+            let peer = Peer()
+            // One in five was skipped by the old version.
+            var records: [ProposeResponse] = []
+            for i in 0..<1000 {
+                records.append(try record(signatureVersion: i.isMultiple(of: 5) ? 2 : 1,
+                                          updatedAt: daysAgo(3).addingTimeInterval(Double(i))))
+            }
+            for record in records { await peer.add(record) }
+            try await pullWithOldImage(records, at: daysAgo(1), on: app)
+            #expect(try await storedIDs(on: app).count == 800)
+
+            var cycles = 0
+            while try await storedIDs(on: app).count < records.count, cycles < 20 {
+                await peer.allowRequests(3)
+                await pull(from: peer, on: app)
+                cycles += 1
+            }
+            #expect(try await storedIDs(on: app) == Set(records.map(\.id)))
+            #expect(cycles > 1)
         }
     }
 }
