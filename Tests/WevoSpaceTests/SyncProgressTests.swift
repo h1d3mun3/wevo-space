@@ -32,7 +32,7 @@ struct SyncProgressTests {
     }
 
     private struct AcceptAllVerifier: SignatureVerifier {
-        func verify(signature: String, message: String, publicKey: String) -> Bool { true }
+        func verify(signature: String, message: Data, publicKey: String) -> Bool { true }
     }
 
     // MARK: - Simulated Peer

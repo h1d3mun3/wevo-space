@@ -194,8 +194,13 @@ actor SyncService {
             logger.warning("[Sync] propose \(idStr): creatorPublicKey/contentHash mismatch — merge rejected")
             return
         }
-        let hash = existing.contentHash
         let creatorKey = existing.creatorPublicKey
+        let messages = try existing.signedMessages()
+
+        func isValid(_ signature: String, _ transition: SignedTransition, publicKey: String, timestamp: String) -> Bool {
+            let message = messages.transition(transition, signer: publicKey, timestamp: timestamp)
+            return verifier.verify(signature: signature, message: message, publicKey: publicKey)
+        }
 
         // Verifies an incoming signature+timestamp pair against the local value.
         // Returns (sig, ts) to adopt when local is nil and the incoming signature is valid.
@@ -203,7 +208,7 @@ actor SyncService {
         func adopt(
             localSig: String?, localTs: String?,
             peerSig: String?, peerTs: String?,
-            message: (String) -> String,
+            transition: SignedTransition,
             publicKey: String,
             field: String
         ) -> (sig: String, ts: String)? {
@@ -211,7 +216,7 @@ actor SyncService {
             guard localSig == nil else {
                 if localSig != peerSig {
                     if let ts = peerTs {
-                        if verifier.verify(signature: peerSig, message: message(ts), publicKey: publicKey) {
+                        if isValid(peerSig, transition, publicKey: publicKey, timestamp: ts) {
                             logger.warning("[Sync] propose \(idStr) '\(field)': both valid — keeping local (first-writer wins)")
                         } else {
                             logger.warning("[Sync] propose \(idStr) '\(field)': peer signature invalid — keeping local")
@@ -226,7 +231,7 @@ actor SyncService {
                 logger.warning("[Sync] propose \(idStr) '\(field)': signature present but timestamp missing — rejected")
                 return nil
             }
-            if verifier.verify(signature: peerSig, message: message(ts), publicKey: publicKey) {
+            if isValid(peerSig, transition, publicKey: publicKey, timestamp: ts) {
                 return (peerSig, ts)
             }
             logger.warning("[Sync] propose \(idStr) '\(field)': invalid signature from peer — rejected")
@@ -236,7 +241,7 @@ actor SyncService {
         if let a = adopt(
             localSig: existing.honorCreatorSignature, localTs: existing.honorCreatorTimestamp,
             peerSig: incoming.honorCreatorSignature, peerTs: incoming.honorCreatorTimestamp,
-            message: { ts in "honored.\(idStr)\(hash)\(creatorKey)\(ts)" },
+            transition: .honored,
             publicKey: creatorKey, field: "honorCreatorSignature"
         ) {
             existing.honorCreatorSignature = a.sig
@@ -247,7 +252,7 @@ actor SyncService {
         if let a = adopt(
             localSig: existing.partCreatorSignature, localTs: existing.partCreatorTimestamp,
             peerSig: incoming.partCreatorSignature, peerTs: incoming.partCreatorTimestamp,
-            message: { ts in "parted.\(idStr)\(hash)\(creatorKey)\(ts)" },
+            transition: .parted,
             publicKey: creatorKey, field: "partCreatorSignature"
         ) {
             existing.partCreatorSignature = a.sig
@@ -263,7 +268,7 @@ actor SyncService {
         if let a = adopt(
             localSig: existing.creatorDissolveSignature, localTs: existing.creatorDissolveTimestamp,
             peerSig: incoming.creatorDissolveSignature, peerTs: incoming.creatorDissolveTimestamp,
-            message: { ts in "dissolved.\(idStr)\(hash)\(creatorKey)\(ts)" },
+            transition: .dissolved,
             publicKey: creatorKey, field: "creatorDissolveSignature"
         ) {
             existing.creatorDissolveSignature = a.sig
@@ -280,13 +285,13 @@ actor SyncService {
                 func adoptCP(
                     localSig: String?, localTs: String?,
                     peerSig: String?, peerTs: String?,
-                    message: (String) -> String,
+                    transition: SignedTransition,
                     field: String
                 ) -> (sig: String, ts: String)? {
                     adopt(
                         localSig: localSig, localTs: localTs,
                         peerSig: peerSig, peerTs: peerTs,
-                        message: message, publicKey: cpKey,
+                        transition: transition, publicKey: cpKey,
                         field: "counterparty[\(cpPrefix)].\(field)"
                     )
                 }
@@ -294,28 +299,28 @@ actor SyncService {
                 if let a = adoptCP(
                     localSig: existingCP.signSignature, localTs: existingCP.signTimestamp,
                     peerSig: incomingCP.signSignature, peerTs: incomingCP.signTimestamp,
-                    message: { ts in "signed.\(idStr)\(hash)\(cpKey)\(ts)" },
+                    transition: .signed,
                     field: "signSignature"
                 ) { existingCP.signSignature = a.sig; existingCP.signTimestamp = a.ts; cpChanged = true }
 
                 if let a = adoptCP(
                     localSig: existingCP.honorSignature, localTs: existingCP.honorTimestamp,
                     peerSig: incomingCP.honorSignature, peerTs: incomingCP.honorTimestamp,
-                    message: { ts in "honored.\(idStr)\(hash)\(cpKey)\(ts)" },
+                    transition: .honored,
                     field: "honorSignature"
                 ) { existingCP.honorSignature = a.sig; existingCP.honorTimestamp = a.ts; cpChanged = true }
 
                 if let a = adoptCP(
                     localSig: existingCP.partSignature, localTs: existingCP.partTimestamp,
                     peerSig: incomingCP.partSignature, peerTs: incomingCP.partTimestamp,
-                    message: { ts in "parted.\(idStr)\(hash)\(cpKey)\(ts)" },
+                    transition: .parted,
                     field: "partSignature"
                 ) { existingCP.partSignature = a.sig; existingCP.partTimestamp = a.ts; cpChanged = true }
 
                 if let a = adoptCP(
                     localSig: existingCP.dissolveSignature, localTs: existingCP.dissolveTimestamp,
                     peerSig: incomingCP.dissolveSignature, peerTs: incomingCP.dissolveTimestamp,
-                    message: { ts in "dissolved.\(idStr)\(hash)\(cpKey)\(ts)" },
+                    transition: .dissolved,
                     field: "dissolveSignature"
                 ) { existingCP.dissolveSignature = a.sig; existingCP.dissolveTimestamp = a.ts; cpChanged = true }
 
@@ -380,9 +385,14 @@ actor SyncService {
         }
 
         // Verify creation signature before persisting anything
-        let sortedKeys = counterpartyKeys.sorted().joined()
-        let createMsg = "proposed.\(idStr)\(hash)\(creatorKey)\(sortedKeys)\(incoming.createdAt)"
-        guard verifier.verify(signature: incoming.creatorSignature, message: createMsg, publicKey: creatorKey) else {
+        let messages = SignedMessageV1(
+            proposeId: idStr,
+            contentHash: hash,
+            creatorPublicKey: creatorKey,
+            counterpartyPublicKeys: counterpartyKeys,
+            createdAt: incoming.createdAt
+        )
+        guard verifier.verify(signature: incoming.creatorSignature, message: messages.proposed, publicKey: creatorKey) else {
             logger.warning("[Sync] propose \(idStr): invalid creatorSignature — skipped")
             return
         }
@@ -396,23 +406,28 @@ actor SyncService {
             signatureVersion: incoming.signatureVersion
         )
 
-        func verifyAndSet(sig: String?, ts: String?, message: (String) -> String, field: String) -> (sig: String, ts: String)? {
+        func isValid(_ signature: String, _ transition: SignedTransition, publicKey: String, timestamp: String) -> Bool {
+            let message = messages.transition(transition, signer: publicKey, timestamp: timestamp)
+            return verifier.verify(signature: signature, message: message, publicKey: publicKey)
+        }
+
+        func verifyAndSet(sig: String?, ts: String?, transition: SignedTransition, field: String) -> (sig: String, ts: String)? {
             guard let sig, let ts else { return nil }
-            if verifier.verify(signature: sig, message: message(ts), publicKey: creatorKey) { return (sig, ts) }
+            if isValid(sig, transition, publicKey: creatorKey, timestamp: ts) { return (sig, ts) }
             logger.warning("[Sync] propose \(idStr): invalid \(field) — skipped")
             return nil
         }
 
         if let a = verifyAndSet(sig: incoming.honorCreatorSignature, ts: incoming.honorCreatorTimestamp,
-                                message: { ts in "honored.\(idStr)\(hash)\(creatorKey)\(ts)" }, field: "honorCreatorSignature") {
+                                transition: .honored, field: "honorCreatorSignature") {
             propose.honorCreatorSignature = a.sig; propose.honorCreatorTimestamp = a.ts
         }
         if let a = verifyAndSet(sig: incoming.partCreatorSignature, ts: incoming.partCreatorTimestamp,
-                                message: { ts in "parted.\(idStr)\(hash)\(creatorKey)\(ts)" }, field: "partCreatorSignature") {
+                                transition: .parted, field: "partCreatorSignature") {
             propose.partCreatorSignature = a.sig; propose.partCreatorTimestamp = a.ts
         }
         if let a = verifyAndSet(sig: incoming.creatorDissolveSignature, ts: incoming.creatorDissolveTimestamp,
-                                message: { ts in "dissolved.\(idStr)\(hash)\(creatorKey)\(ts)" }, field: "creatorDissolveSignature") {
+                                transition: .dissolved, field: "creatorDissolveSignature") {
             propose.creatorDissolveSignature = a.sig; propose.creatorDissolveTimestamp = a.ts
         }
         // dissolvedAt is derived from verified dissolve signatures below, never copied from the peer.
@@ -422,27 +437,27 @@ actor SyncService {
             let cpKey = cp.publicKey
             let counterparty = ProposeCounterparty(proposeID: incoming.id, publicKey: cpKey)
 
-            func verifyCP(sig: String?, ts: String?, prefix: String, message: (String) -> String) -> (sig: String, ts: String)? {
+            func verifyCP(sig: String?, ts: String?, prefix: String, transition: SignedTransition) -> (sig: String, ts: String)? {
                 guard let sig, let ts else { return nil }
-                if verifier.verify(signature: sig, message: message(ts), publicKey: cpKey) { return (sig, ts) }
+                if isValid(sig, transition, publicKey: cpKey, timestamp: ts) { return (sig, ts) }
                 logger.warning("[Sync] propose \(idStr): invalid counterparty \(prefix) for \(String(cpKey.prefix(16))) — skipped")
                 return nil
             }
 
             if let a = verifyCP(sig: cp.signSignature, ts: cp.signTimestamp, prefix: "signSignature",
-                                message: { ts in "signed.\(idStr)\(hash)\(cpKey)\(ts)" }) {
+                                transition: .signed) {
                 counterparty.signSignature = a.sig; counterparty.signTimestamp = a.ts
             }
             if let a = verifyCP(sig: cp.honorSignature, ts: cp.honorTimestamp, prefix: "honorSignature",
-                                message: { ts in "honored.\(idStr)\(hash)\(cpKey)\(ts)" }) {
+                                transition: .honored) {
                 counterparty.honorSignature = a.sig; counterparty.honorTimestamp = a.ts
             }
             if let a = verifyCP(sig: cp.partSignature, ts: cp.partTimestamp, prefix: "partSignature",
-                                message: { ts in "parted.\(idStr)\(hash)\(cpKey)\(ts)" }) {
+                                transition: .parted) {
                 counterparty.partSignature = a.sig; counterparty.partTimestamp = a.ts
             }
             if let a = verifyCP(sig: cp.dissolveSignature, ts: cp.dissolveTimestamp, prefix: "dissolveSignature",
-                                message: { ts in "dissolved.\(idStr)\(hash)\(cpKey)\(ts)" }) {
+                                transition: .dissolved) {
                 counterparty.dissolveSignature = a.sig; counterparty.dissolveTimestamp = a.ts
             }
 

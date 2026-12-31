@@ -2,19 +2,19 @@ import Crypto
 import Foundation
 
 protocol SignatureVerifier: Sendable {
-    func verify(signature: String, message: String, publicKey: String) -> Bool
+    func verify(signature: String, message: Data, publicKey: String) -> Bool
 }
 
 /// Verifies with the suite of the public key, and rejects a key that belongs to no known suite.
 struct SuiteSignatureVerifier: SignatureVerifier {
-    func verify(signature: String, message: String, publicKey: String) -> Bool {
+    func verify(signature: String, message: Data, publicKey: String) -> Bool {
         guard let suite = SignatureSuite(publicKey: publicKey) else { return false }
         return suite.verifier.verify(signature: signature, message: message, publicKey: publicKey)
     }
 }
 
 struct P256SignatureVerifier: SignatureVerifier {
-    func verify(signature: String, message: String, publicKey: String) -> Bool {
+    func verify(signature: String, message: Data, publicKey: String) -> Bool {
         guard let jsonData = publicKey.data(using: .utf8),
               let jwk = try? JSONDecoder().decode(JWKPublicKey.self, from: jsonData),
               let xData = Data(base64URLEncoded: jwk.x),
@@ -25,11 +25,10 @@ struct P256SignatureVerifier: SignatureVerifier {
         x963.append(contentsOf: yData)
 
         guard let sigData = Data(base64Encoded: signature),
-              let msgData = message.data(using: .utf8),
               let key = try? P256.Signing.PublicKey(x963Representation: x963),
               let sig = try? P256.Signing.ECDSASignature(derRepresentation: sigData) else { return false }
 
-        return key.isValidSignature(sig, for: msgData)
+        return key.isValidSignature(sig, for: message)
     }
 }
 

@@ -34,12 +34,12 @@ struct SyncServiceTests {
 
     /// Accepts every signature — used in tests that focus on merge logic, not cryptography.
     struct AcceptAllVerifier: SignatureVerifier {
-        func verify(signature: String, message: String, publicKey: String) -> Bool { true }
+        func verify(signature: String, message: Data, publicKey: String) -> Bool { true }
     }
 
     /// Rejects every signature — used to verify that invalid signatures are not adopted.
     struct RejectAllVerifier: SignatureVerifier {
-        func verify(signature: String, message: String, publicKey: String) -> Bool { false }
+        func verify(signature: String, message: Data, publicKey: String) -> Bool { false }
     }
 
     // MARK: - Mock Peer Client

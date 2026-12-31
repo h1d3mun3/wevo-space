@@ -112,11 +112,14 @@ struct ProposeController: RouteCollection {
             throw Abort(.conflict, reason: "A Propose with the same ID already exists")
         }
 
-        // Signature verification (v1):
-        // "proposed." + proposeId + contentHash + creatorPublicKey + counterpartyPublicKeys(sorted & joined) + createdAt
-        let sortedKeys = input.counterpartyPublicKeys.sorted().joined()
-        let message = "proposed." + input.proposeId + input.contentHash + input.creatorPublicKey + sortedKeys + input.createdAt
-        try verifySignature(publicKey: input.creatorPublicKey, signature: input.creatorSignature, message: message)
+        let messages = SignedMessageV1(
+            proposeId: input.proposeId,
+            contentHash: input.contentHash,
+            creatorPublicKey: input.creatorPublicKey,
+            counterpartyPublicKeys: input.counterpartyPublicKeys,
+            createdAt: input.createdAt
+        )
+        try verifySignature(publicKey: input.creatorPublicKey, signature: input.creatorSignature, message: messages.proposed)
 
         let propose = Propose(
             id: proposeId,
@@ -188,8 +191,7 @@ struct ProposeController: RouteCollection {
             throw Abort(.conflict, reason: "Only a propose in 'proposed' state can be signed (current: \(propose.status))")
         }
 
-        // Signature verification: "signed." + proposeId + contentHash + signerPublicKey + timestamp
-        let message = "signed." + propose.id!.uuidString + propose.contentHash + input.signerPublicKey + input.timestamp
+        let message = try propose.signedMessages().transition(.signed, signer: input.signerPublicKey, timestamp: input.timestamp)
         try verifySignature(publicKey: input.signerPublicKey, signature: input.signature, message: message)
 
         counterparty.signSignature = input.signature
@@ -236,8 +238,7 @@ struct ProposeController: RouteCollection {
             throw Abort(.conflict, reason: "Only a propose in 'proposed' or 'dissolved' state can accept a dissolve signature (current: \(propose.status))")
         }
 
-        // Signature verification (v1): "dissolved." + proposeId + contentHash + signerPublicKey + timestamp
-        let message = "dissolved." + propose.id!.uuidString + propose.contentHash + input.publicKey + input.timestamp
+        let message = try propose.signedMessages().transition(.dissolved, signer: input.publicKey, timestamp: input.timestamp)
         try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message)
 
         if isCreator {
@@ -296,8 +297,7 @@ struct ProposeController: RouteCollection {
             throw Abort(.conflict, reason: "Only a propose in 'signed' state can be honored (current: \(propose.status))")
         }
 
-        // Signature verification (v1): "honored." + proposeId + contentHash + signerPublicKey + timestamp
-        let message = "honored." + propose.id!.uuidString + propose.contentHash + input.publicKey + input.timestamp
+        let message = try propose.signedMessages().transition(.honored, signer: input.publicKey, timestamp: input.timestamp)
         try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message)
 
         if isCreator {
@@ -350,8 +350,7 @@ struct ProposeController: RouteCollection {
             throw Abort(.conflict, reason: "Only a propose in 'signed' or 'parted' state can accept a part signature (current: \(propose.status))")
         }
 
-        // Signature verification (v1): "parted." + proposeId + contentHash + signerPublicKey + timestamp
-        let message = "parted." + propose.id!.uuidString + propose.contentHash + input.publicKey + input.timestamp
+        let message = try propose.signedMessages().transition(.parted, signer: input.publicKey, timestamp: input.timestamp)
         try verifySignature(publicKey: input.publicKey, signature: input.signature, message: message)
 
         if isCreator {
@@ -411,7 +410,7 @@ struct ProposeController: RouteCollection {
 
     // MARK: - Signature Verification Helper
 
-    private func verifySignature(publicKey: String, signature: String, message: String) throws {
+    private func verifySignature(publicKey: String, signature: String, message: Data) throws {
         guard SignatureSuite(publicKey: publicKey) != nil else {
             throw Abort(.badRequest, reason: "Unsupported public key (no known signature suite)")
         }

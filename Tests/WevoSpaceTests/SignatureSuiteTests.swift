@@ -1,4 +1,5 @@
 @testable import WevoSpace
+import Foundation
 import Testing
 
 @Suite("Signature Suite Tests")
@@ -38,7 +39,7 @@ struct SignatureSuiteTests {
         let verifier = SuiteSignatureVerifier()
         let relabelled = signer.publicKey.replacingOccurrences(of: "P-256", with: "P-384")
 
-        #expect(verifier.verify(signature: signature, message: "message", publicKey: signer.publicKey))
-        #expect(!verifier.verify(signature: signature, message: "message", publicKey: relabelled))
+        #expect(verifier.verify(signature: signature, message: Data("message".utf8), publicKey: signer.publicKey))
+        #expect(!verifier.verify(signature: signature, message: Data("message".utf8), publicKey: relabelled))
     }
 }

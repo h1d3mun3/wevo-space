@@ -16,7 +16,7 @@ struct SyncControllerTests {
 
     /// Accepts every signature — lets batch tests use synthetic payloads without real crypto.
     struct AcceptAllVerifier: SignatureVerifier {
-        func verify(signature: String, message: String, publicKey: String) -> Bool { true }
+        func verify(signature: String, message: Data, publicKey: String) -> Bool { true }
     }
 
     private func withApp(
