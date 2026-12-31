@@ -37,14 +37,17 @@ enum PublicKeySamples {
         "\"" + key.replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
+    static func privateKey(scalar: UInt8) -> P256.Signing.PrivateKey {
+        try! P256.Signing.PrivateKey(rawRepresentation: Data(repeating: 0, count: 31) + [scalar])
+    }
+
     private static func jwk(scalar: UInt8) -> String {
         let (x, y) = coordinates(scalar: scalar)
         return json(x: x, y: y)
     }
 
     private static func coordinates(scalar: UInt8) -> (x: String, y: String) {
-        let privateKey = try! P256.Signing.PrivateKey(rawRepresentation: Data(repeating: 0, count: 31) + [scalar])
-        let raw = privateKey.publicKey.rawRepresentation
+        let raw = privateKey(scalar: scalar).publicKey.rawRepresentation
         return (base64URL(raw.prefix(32)), base64URL(raw.suffix(32)))
     }
 
