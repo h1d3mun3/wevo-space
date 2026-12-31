@@ -190,8 +190,9 @@ actor SyncService {
         // collision), and always derive signature messages from the LOCAL stored values so a peer
         // cannot substitute a different creatorKey/hash to make its own signatures verify.
         guard incoming.creatorPublicKey == existing.creatorPublicKey,
-              incoming.contentHash == existing.contentHash else {
-            logger.warning("[Sync] propose \(idStr): creatorPublicKey/contentHash mismatch — merge rejected")
+              incoming.contentHash == existing.contentHash,
+              incoming.signatureVersion == existing.signatureVersion else {
+            logger.warning("[Sync] propose \(idStr): creatorPublicKey/contentHash/signatureVersion mismatch — merge rejected")
             return
         }
         let creatorKey = existing.creatorPublicKey
@@ -199,6 +200,21 @@ actor SyncService {
         guard let messages = try? existing.signedMessages() else {
             logger.warning("[Sync] propose \(idStr): stored signatureVersion \(existing.signatureVersion) is not supported — merge rejected")
             return
+        }
+        // v2 signs the hash of the whole proposal, so nothing on a record of another proposal is
+        // valid here. v1 records have always been merged without comparing the rest.
+        if let local = messages as? SignedMessageV2 {
+            let peer = try? SignedMessageV2(
+                proposeId: incoming.id,
+                contentHash: incoming.contentHash,
+                creatorPublicKey: incoming.creatorPublicKey,
+                counterpartyPublicKeys: incoming.counterparties.map(\.publicKey),
+                createdAt: incoming.createdAt
+            )
+            guard peer?.proposalHash == local.proposalHash else {
+                logger.warning("[Sync] propose \(idStr): counterparties/createdAt mismatch — merge rejected")
+                return
+            }
         }
 
         func isValid(_ signature: String, _ transition: SignedTransition, publicKey: String, timestamp: String) -> Bool {
@@ -361,14 +377,8 @@ actor SyncService {
         let hash = incoming.contentHash
         let creatorKey = incoming.creatorPublicKey
 
-        // Only accept signature schemes this build actually understands. Otherwise the
-        // peer-supplied signatureVersion would be stored unvalidated and the record verified
-        // against the wrong message format.
-        guard incoming.signatureVersion == 1 else {
-            logger.warning("[Sync] propose \(idStr): unsupported signatureVersion \(incoming.signatureVersion) — skipped")
-            return
-        }
-
+        // The same rules as for a client. They also reject a signatureVersion this build does not
+        // understand, which would otherwise be stored and verified against the wrong layout.
         let messages: any SignedMessages
         do {
             messages = try NewProposeRules.check(

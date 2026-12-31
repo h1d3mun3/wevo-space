@@ -535,8 +535,9 @@ struct SyncServiceTests {
 
     // MARK: - signatureVersion integrity
 
-    @Test("Rejects a propose with an unsupported signatureVersion")
-    func testRejectsUnsupportedSignatureVersion() async throws {
+    // Version 2 is known, but it does not fit these P-256 keys.
+    @Test("Rejects a propose with an unsupported signatureVersion", arguments: [0, 2, 3])
+    func testRejectsUnsupportedSignatureVersion(version: Int) async throws {
         try await withApp { app in
             let id = UUID()
             let json = """
@@ -547,7 +548,7 @@ struct SyncServiceTests {
                 "creatorSignature": "creator-sig",
                 "counterparties": [{"publicKey": \(PublicKeySamples.jsonString(PublicKeySamples.counterparty))}],
                 "status": "proposed",
-                "signatureVersion": 2,
+                "signatureVersion": \(version),
                 "createdAt": "2026-01-01T00:00:00Z"
             }
             """.data(using: .utf8)!
