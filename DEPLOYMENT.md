@@ -221,6 +221,7 @@ Environment=DATABASE_USERNAME=vapor
 Environment=DATABASE_PASSWORD=your-secure-password
 Environment=DATABASE_NAME=wevospace
 Environment=ENVIRONMENT=production
+Environment=TRUSTED_PROXIES=127.0.0.1
 
 [Install]
 WantedBy=multi-user.target
@@ -261,6 +262,10 @@ sudo ln -s /etc/nginx/sites-available/wevospace /etc/nginx/sites-enabled/
 sudo nginx -t
 sudo systemctl reload nginx
 ```
+
+`TRUSTED_PROXIES=127.0.0.1` in the service file above belongs to this setup. The rate limit counts requests per IP address, and behind a proxy every request comes from the proxy. Only for the proxies listed there does the server take the caller's address from `X-Forwarded-For` or `X-Real-IP`. Without it, all callers share one limit of 60 requests per minute.
+
+List the exact IP addresses from which the server sees the proxy connect, separated by commas. Address ranges are not supported. If the server runs in Docker, this is not `127.0.0.1` but the proxy's address on the Docker network. Do not list an address from which clients can connect directly.
 
 #### 6. SSL Certificate (Optional)
 
@@ -477,11 +482,24 @@ Clients can call `GET /info` on any node to retrieve the list of peer nodes:
 {
   "protocol": "wevo",
   "version": "0.2.0",
-  "peers": ["https://node-b.example.com", "https://node-c.example.com"]
+  "peers": ["https://node-b.example.com", "https://node-c.example.com"],
+  "signatureSuites": ["p256-v1", "mldsa65-v1"]
 }
 ```
 
 The Wevo iOS/macOS client uses this to automatically discover all nodes when a Space is registered, enabling transparent failover to backup nodes if the primary is unavailable.
+
+### Upgrading to a Release That Adds a Signature Suite
+
+This applies to the first release that supports ML-DSA-65 (`mldsa65-v1`). `GET /info` lists the suites a node accepts.
+
+- **No migration, and any order.** Nodes of different versions can run side by side. An older node skips records it cannot verify.
+- **One full refetch.** After the upgrade, a node fetches all records from each peer once, including those it skipped before. Records it already has do not change. Traffic is higher until this is done. The peer's rate limit of 60 requests per minute allows at most about 5,400 records per minute, and less if other callers share the limit. A larger set takes several sync cycles, and warnings about a stopped pull are normal until then.
+- **Behind a reverse proxy, set `TRUSTED_PROXIES` on every node before upgrading** (see [Nginx Reverse Proxy](#5-nginx-reverse-proxy)). Otherwise the refetch of one node uses up the limit that all callers of its peer share, and users get `429 Too Many Requests`.
+- **Rolling back.** The older version starts normally and continues from its own sync checkpoint. It still returns ML-DSA-65 records that are already stored, but accepts no new ones and no new signatures on them.
+- **Upgrading again.** The node continues from where the newer version stopped, so records skipped during the rollback arrive as well.
+
+Running the server on a Mac now requires macOS 26, and building it there Xcode 26 or later. Linux and the Docker image are unaffected.
 
 ### Security Recommendations for Multi-Node
 

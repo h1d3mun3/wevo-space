@@ -221,6 +221,7 @@ Environment=DATABASE_USERNAME=vapor
 Environment=DATABASE_PASSWORD=your-secure-password
 Environment=DATABASE_NAME=wevospace
 Environment=ENVIRONMENT=production
+Environment=TRUSTED_PROXIES=127.0.0.1
 
 [Install]
 WantedBy=multi-user.target
@@ -261,6 +262,10 @@ sudo ln -s /etc/nginx/sites-available/wevospace /etc/nginx/sites-enabled/
 sudo nginx -t
 sudo systemctl reload nginx
 ```
+
+上のサービスファイルの `TRUSTED_PROXIES=127.0.0.1` は、この構成のための設定です。レート制限は IP アドレスごとに数えますが、プロキシの背後では全リクエストがプロキシから届きます。サーバーが `X-Forwarded-For` または `X-Real-IP` から呼び出し元のアドレスを読むのは、ここに挙げたプロキシからのリクエストだけです。設定しないと、全員で 60 リクエスト/分の枠を共有することになります。
+
+サーバーから見たプロキシの接続元 IP アドレスを、カンマ区切りで正確に指定してください。アドレス範囲は指定できません。サーバーを Docker で動かす場合は `127.0.0.1` ではなく、Docker ネットワーク上でのプロキシのアドレスになります。クライアントが直接接続してくるアドレスは指定しないでください。
 
 #### 6. SSL証明書の設定（オプション）
 
@@ -477,11 +482,24 @@ docker-compose up -d
 {
   "protocol": "wevo",
   "version": "0.2.0",
-  "peers": ["https://node-b.example.com", "https://node-c.example.com"]
+  "peers": ["https://node-b.example.com", "https://node-c.example.com"],
+  "signatureSuites": ["p256-v1", "mldsa65-v1"]
 }
 ```
 
 Wevo iOS/macOS クライアントはこの情報を使って Space 登録時に全ノードを自動的に発見し、プライマリが利用不能な場合にバックアップノードへ透過的にフェイルオーバーします。
+
+### 署名スイートを追加するリリースへのアップグレード
+
+ML-DSA-65（`mldsa65-v1`）に初めて対応するリリースが該当します。ノードが受け付けるスイートは `GET /info` で確認できます。
+
+- **マイグレーションは不要で、順序も自由です。** 異なるバージョンのノードを同時に動かせます。古いノードは、検証できないレコードを読み飛ばします。
+- **全件を1回だけ再取得します。** アップグレード後、ノードは各ピアから全レコードを1回取得し直します。以前に読み飛ばしたレコードもここで届きます。すでに持っているレコードは変わりません。完了までは通信量が増えます。ピア側のレート制限（60リクエスト/分）により、取得できるのは最大で毎分約5,400件です。同じ枠を他の呼び出し元と共有している場合は、さらに少なくなります。それより多い場合は複数の同期サイクルに分かれ、完了までは Pull が途中で止まったという警告がログに出ますが、正常です。
+- **リバースプロキシの背後では、アップグレード前に全ノードで `TRUSTED_PROXIES` を設定してください**（[Nginx リバースプロキシ](#5-nginx-リバースプロキシ)を参照）。設定しないと、1台の再取得が、ピアの全呼び出し元で共有している枠を使い切り、ユーザーに `429 Too Many Requests` が返ります。
+- **ロールバック。** 古いバージョンはそのまま起動し、自分の同期チェックポイントから続けます。保存済みの ML-DSA-65 レコードは引き続き返しますが、新しいレコードや、そのレコードへの新しい署名は受け付けません。
+- **再アップグレード。** 新しいバージョンが前回止まった時点から続けるため、ロールバック中に読み飛ばしたレコードも届きます。
+
+Mac でサーバーを実行するには macOS 26 が、ビルドするには Xcode 26 以降が必要になりました。Linux と Docker イメージには影響しません。
 
 ### マルチノード運用時のセキュリティ
 

@@ -46,7 +46,7 @@ These are not novel technologies. The value is in applying them to how trust bet
 
 **Design choices worth noting:**
 
-- All state transitions are verified server-side via P-256 ECDSA (CryptoKit) — the server cannot be fooled by unsigned requests
+- All state transitions are verified server-side (P-256 ECDSA or ML-DSA-65) — the server cannot be fooled by unsigned requests
 - No session state: each request is self-contained and verified independently
 - A client that goes offline retains its signed history and can re-sync later
 
@@ -55,7 +55,7 @@ These are not novel technologies. The value is in applying them to how trust bet
 ## What WevoSpace Does
 
 - Stores proposals (`Propose`) submitted by clients
-- Verifies P-256 ECDSA signatures on all state transitions
+- Verifies P-256 ECDSA and ML-DSA-65 signatures on all state transitions
 - Tracks a simple state machine: `proposed → signed → honored / parted / dissolved`
 - Exposes a REST API that any Wevo-compatible client can use
 - Supports multi-node high availability via pull-based peer synchronization (opt-in)
@@ -120,7 +120,7 @@ Full documentation:
 
 ## Security Model
 
-- All state transitions require a valid P-256 ECDSA signature from the relevant party
+- All state transitions require a valid P-256 ECDSA or ML-DSA-65 signature from the relevant party
 - No login tokens or session management — identity is proven by signature alone
 - The server verifies signatures but does not store private keys
 - Rate limiting: 60 requests/minute per IP (`X-RateLimit-*` headers on responses)
@@ -137,7 +137,7 @@ The standard remedy (RFC 3161 trusted timestamp authority) would introduce an ex
 
 ### Prerequisites
 
-- Swift 6.1 or later
+- Swift 6.1 or later (on a Mac: macOS 26 and Xcode 26 or later)
 - SQLite (development, no configuration needed) or PostgreSQL 12+ (production)
 
 ### Run Locally
@@ -197,7 +197,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for multi-node docker-compose examples and op
 
 - Built with [Vapor](https://vapor.codes) (Swift)
 - SQLite in development, PostgreSQL in production — switches automatically based on environment
-- Signature verification via CryptoKit (P-256), no external crypto dependencies
+- Signature verification via [Swift Crypto](https://github.com/apple/swift-crypto) (CryptoKit on macOS)
 
 ## API Documentation
 
@@ -260,7 +260,7 @@ WevoSpace は調整のためのレイヤーを提供します。どちらの当�
 
 **設計上の判断：**
 
-- すべての状態遷移はサーバー側で P-256 ECDSA（CryptoKit）により検証される ― 署名なしのリクエストは受け付けない
+- すべての状態遷移はサーバー側で検証される（P-256 ECDSA または ML-DSA-65） ― 署名なしのリクエストは受け付けない
 - セッション状態なし：各リクエストは独立して検証される
 - オフラインのクライアントは署名済み履歴をローカルに保持し、後から再同期できる
 
@@ -269,7 +269,7 @@ WevoSpace は調整のためのレイヤーを提供します。どちらの当�
 ## WevoSpace が行うこと
 
 - クライアントから送信された Propose を保存する
-- すべての状態遷移に対して P-256 ECDSA 署名を検証する
+- すべての状態遷移に対して P-256 ECDSA または ML-DSA-65 の署名を検証する
 - シンプルな状態マシンを管理する：`proposed → signed → honored / parted / dissolved`
 - Wevo 互換のクライアントが使用できる REST API を提供する
 - Pull 型のピア同期によるマルチノード高可用性をサポートする（オプトイン）
@@ -335,7 +335,7 @@ dissolved           parted
 
 ## セキュリティモデル
 
-- すべての状態遷移は、関係する当事者の有効な P-256 ECDSA 署名を必要とする
+- すべての状態遷移は、関係する当事者の有効な P-256 ECDSA または ML-DSA-65 の署名を必要とする
 - ログイントークンやセッション管理はなし ― Identity は署名のみで証明される
 - サーバーは署名を検証するが、秘密鍵は保存しない
 - レート制限：IP ごとに 60 リクエスト/分（レスポンスに `X-RateLimit-*` ヘッダーを付与）
@@ -344,7 +344,7 @@ dissolved           parted
 
 ### 前提条件
 
-- Swift 6.1 以降
+- Swift 6.1 以降（Mac の場合は macOS 26 以降と Xcode 26 以降）
 - SQLite（開発用、設定不要）または PostgreSQL 12+（本番用）
 
 ### ローカルで実行
@@ -404,7 +404,7 @@ WevoSpace はシングルノード（デフォルト）またはマルチノー�
 
 - [Vapor](https://vapor.codes)（Swift）で構築
 - 開発環境は SQLite、本番環境は PostgreSQL ― 環境変数に応じて自動切り替え
-- CryptoKit による署名検証（P-256）、外部の暗号ライブラリ依存なし
+- [Swift Crypto](https://github.com/apple/swift-crypto) による署名検証（macOS では CryptoKit）
 
 ## クライアントドキュメント
 
