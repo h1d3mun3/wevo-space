@@ -39,4 +39,24 @@ enum TimestampFormat {
 
         return rest.isEmpty
     }
+
+    /// Whether the whole string is `YYYY-MM-DDTHH:MM:SS.sssZ` and names a time that exists, as
+    /// v2 requires. Every year is accepted, with today's calendar rules for all of them.
+    static func isValidV2(_ value: String) -> Bool {
+        let bytes = Array(value.utf8)
+        guard bytes.count == 24, isValid(value), bytes[19] == UInt8(ascii: "."), bytes[23] == UInt8(ascii: "Z") else {
+            return false
+        }
+
+        func number(_ range: Range<Int>) -> Int {
+            bytes[range].reduce(0) { $0 * 10 + Int($1 - UInt8(ascii: "0")) }
+        }
+        let year = number(0..<4), month = number(5..<7), day = number(8..<10)
+        guard (1...12).contains(month) else { return false }
+        let isLeapYear = year.isMultiple(of: 4) && !year.isMultiple(of: 100) || year.isMultiple(of: 400)
+        let daysInMonth = [31, isLeapYear ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1]
+
+        return (1...daysInMonth).contains(day)
+            && number(11..<13) < 24 && number(14..<16) < 60 && number(17..<19) < 60
+    }
 }
