@@ -371,7 +371,7 @@ struct ProposeController: RouteCollection {
         guard let suite = SignatureSuite(publicKey: publicKey) else {
             throw Abort(.badRequest, reason: "Unsupported public key (no known signature suite)")
         }
-        guard suite.signatureVersion == version else {
+        guard suite.layout.rawValue == version else {
             throw Abort(.badRequest, reason: "Public key does not fit signatureVersion \(version)")
         }
         // A stored p256-v1 key was not necessarily checked when it was stored.

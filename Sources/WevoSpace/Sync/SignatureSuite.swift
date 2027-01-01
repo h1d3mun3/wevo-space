@@ -1,6 +1,14 @@
 import Crypto
 import Foundation
 
+/// The layout of the signed messages of a propose, named by its `signatureVersion`.
+enum MessageLayout: Int {
+    /// `SignedMessageV1`, for `p256-v1` only.
+    case v1 = 1
+    /// `SignedMessageV2`, which every later suite shares.
+    case v2 = 2
+}
+
 /// The signature algorithm family of a public key (see Decision 0006).
 enum SignatureSuite: String, CaseIterable {
     case p256V1 = "p256-v1"
@@ -39,17 +47,34 @@ enum SignatureSuite: String, CaseIterable {
         }
     }
 
-    /// The message layout that goes with the suite. Each version belongs to one suite only.
-    var signatureVersion: Int {
+    /// The message layout that the suite signs. A layout does not tell the suite: only a key does.
+    var layout: MessageLayout {
         switch self {
-        case .p256V1: 1
-        case .mldsa65V1: 2
+        case .p256V1: .v1
+        case .mldsa65V1: .v2
         }
     }
 
-    init?(signatureVersion: Int) {
-        guard let suite = Self.allCases.first(where: { $0.signatureVersion == signatureVersion }) else { return nil }
-        self = suite
+    /// The algorithm of the suite's keys, as error messages name it.
+    var keyAlgorithm: String {
+        switch self {
+        case .p256V1: "P-256"
+        case .mldsa65V1: "ML-DSA-65"
+        }
+    }
+
+    /// The algorithms a key of the v2 layout can have, as the refusal of a creator key names them.
+    static var v2KeyAlgorithms: String {
+        allCases.filter { $0.layout == .v2 }.map(\.keyAlgorithm).joined(separator: " or ")
+    }
+
+    /// The bytes that the v2 layout signs for `publicKey`, or nil if it is not a key of this suite
+    /// in its one accepted spelling. Always nil for `p256-v1`, which does not sign that layout.
+    func v2PublicKey(from publicKey: String) -> Data? {
+        switch self {
+        case .p256V1: nil
+        case .mldsa65V1: MLDSA65JWK(publicKey)?.rawRepresentation
+        }
     }
 
     var verifier: any SignatureVerifier {

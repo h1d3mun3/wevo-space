@@ -38,6 +38,15 @@ struct SignatureSuiteTests {
         #expect(SignatureSuite(publicKey: key) == nil)
     }
 
+    // A suite added later signs the v2 layout (Decision 0006), so only p256-v1 signs v1.
+    @Test("Only p256-v1 signs the v1 layout")
+    func layouts() {
+        #expect(SignatureSuite.allCases.filter { $0.layout == .v1 } == [.p256V1])
+        #expect(MessageLayout(rawValue: 1) == .v1)
+        #expect(MessageLayout(rawValue: 2) == .v2)
+        #expect(MessageLayout(rawValue: 3) == nil)
+    }
+
     @Test("A valid P-256 signature is not accepted under another key type")
     func relabelledKeyIsRejected() throws {
         let signer = P256Participant()
