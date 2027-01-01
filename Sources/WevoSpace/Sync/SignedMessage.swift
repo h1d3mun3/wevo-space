@@ -59,7 +59,8 @@ extension Propose {
 /// The v2 messages of one propose: every field is preceded by its length, as a 4-byte big-endian
 /// integer. The layout is permanent (see Decision 0006).
 ///
-/// A value exists only for a propose that satisfies every rule of v2.
+/// A value exists only for a propose that satisfies every rule of v2. The creator's key tells the
+/// suite, and every other key has to be of the same one.
 struct SignedMessageV2: SignedMessages {
     struct InvalidField: AbortError {
         let reason: String
@@ -73,6 +74,7 @@ struct SignedMessageV2: SignedMessages {
     /// Binds each transition to everything in `proposed`.
     let proposalHash: Data
     private let proposeId: Data
+    private let suite: SignatureSuite
 
     init(
         proposeId: UUID,
@@ -84,15 +86,16 @@ struct SignedMessageV2: SignedMessages {
         guard let hash = Self.bytes(ofLowercaseHex: contentHash), hash.count == 32 else {
             throw InvalidField(reason: "Invalid contentHash (expected 64 lowercase hex characters)")
         }
-        guard let creator = MLDSA65JWK(creatorPublicKey)?.rawRepresentation else {
-            throw InvalidField(reason: "Invalid creator public key (expected a canonical ML-DSA-65 JWK)")
+        guard let suite = SignatureSuite(publicKey: creatorPublicKey),
+              let creator = suite.v2PublicKey(from: creatorPublicKey) else {
+            throw InvalidField(reason: "Invalid creator public key (expected a canonical \(SignatureSuite.v2KeyAlgorithms) JWK)")
         }
         guard Self.counterpartyCounts.contains(counterpartyPublicKeys.count) else {
             throw InvalidField(reason: "Invalid number of counterparties")
         }
         let counterparties = try counterpartyPublicKeys.map { key in
-            guard let raw = MLDSA65JWK(key)?.rawRepresentation else {
-                throw InvalidField(reason: "Invalid counterparty public key (expected a canonical ML-DSA-65 JWK)")
+            guard let raw = suite.v2PublicKey(from: key) else {
+                throw InvalidField(reason: "Invalid counterparty public key (expected a canonical \(suite.keyAlgorithm) JWK)")
             }
             return raw
         }
@@ -106,9 +109,10 @@ struct SignedMessageV2: SignedMessages {
             throw InvalidField(reason: "Invalid createdAt (expected an existing time as YYYY-MM-DDTHH:MM:SS.sssZ)")
         }
 
+        self.suite = suite
         self.proposeId = withUnsafeBytes(of: proposeId.uuid) { Data($0) }
 
-        var message = Self.header("proposed")
+        var message = Self.header("proposed", suite: suite)
         message.appendField(self.proposeId)
         message.appendField(hash)
         message.appendField(creator)
@@ -122,13 +126,13 @@ struct SignedMessageV2: SignedMessages {
     }
 
     func transition(_ transition: SignedTransition, signer: String, timestamp: String) throws -> Data {
-        guard let signerKey = MLDSA65JWK(signer)?.rawRepresentation else {
-            throw InvalidField(reason: "Invalid public key (expected a canonical ML-DSA-65 JWK)")
+        guard let signerKey = suite.v2PublicKey(from: signer) else {
+            throw InvalidField(reason: "Invalid public key (expected a canonical \(suite.keyAlgorithm) JWK)")
         }
         guard TimestampFormat.isValidV2(timestamp) else {
             throw InvalidField(reason: "Invalid timestamp (expected an existing time as YYYY-MM-DDTHH:MM:SS.sssZ)")
         }
-        var message = Self.header(transition.rawValue)
+        var message = Self.header(transition.rawValue, suite: suite)
         message.appendField(proposeId)
         message.appendField(proposalHash)
         message.appendField(signerKey)
@@ -136,9 +140,9 @@ struct SignedMessageV2: SignedMessages {
         return message
     }
 
-    private static func header(_ operation: String) -> Data {
+    private static func header(_ operation: String, suite: SignatureSuite) -> Data {
         var header = Data()
-        for text in ["wevo", "2", SignatureSuite.mldsa65V1.rawValue, operation] {
+        for text in ["wevo", String(MessageLayout.v2.rawValue), suite.rawValue, operation] {
             header.appendField(Data(text.utf8))
         }
         return header

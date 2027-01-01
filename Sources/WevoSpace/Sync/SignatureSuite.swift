@@ -55,6 +55,28 @@ enum SignatureSuite: String, CaseIterable {
         }
     }
 
+    /// The algorithm of the suite's keys, as error messages name it.
+    var keyAlgorithm: String {
+        switch self {
+        case .p256V1: "P-256"
+        case .mldsa65V1: "ML-DSA-65"
+        }
+    }
+
+    /// The algorithms a key of the v2 layout can have, as the refusal of a creator key names them.
+    static var v2KeyAlgorithms: String {
+        allCases.filter { $0.layout == .v2 }.map(\.keyAlgorithm).joined(separator: " or ")
+    }
+
+    /// The bytes that the v2 layout signs for `publicKey`, or nil if it is not a key of this suite
+    /// in its one accepted spelling. Always nil for `p256-v1`, which does not sign that layout.
+    func v2PublicKey(from publicKey: String) -> Data? {
+        switch self {
+        case .p256V1: nil
+        case .mldsa65V1: MLDSA65JWK(publicKey)?.rawRepresentation
+        }
+    }
+
     var verifier: any SignatureVerifier {
         switch self {
         case .p256V1: P256SignatureVerifier()

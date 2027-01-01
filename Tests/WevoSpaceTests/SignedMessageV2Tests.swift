@@ -113,6 +113,28 @@ struct SignedMessageV2Tests {
         }
     }
 
+    /// Clients see these reasons. A P-256 key is refused although it has a suite.
+    @Test("A key that does not fit the layout is refused with its reason", arguments: [
+        PublicKeySamples.creator, "not-a-key", Self.jwk(9) + " ",
+    ])
+    func refusedKey(key: String) throws {
+        func reason(_ body: () throws -> some Any) -> String? {
+            do {
+                _ = try body()
+                return nil
+            } catch {
+                return (error as? SignedMessageV2.InvalidField)?.reason
+            }
+        }
+        let messages = try messages()
+        #expect(reason { try self.messages(creator: key) }
+            == "Invalid creator public key (expected a canonical ML-DSA-65 JWK)")
+        #expect(reason { try self.messages(counterparties: [key]) }
+            == "Invalid counterparty public key (expected a canonical ML-DSA-65 JWK)")
+        #expect(reason { try messages.transition(.signed, signer: key, timestamp: Self.time) }
+            == "Invalid public key (expected a canonical ML-DSA-65 JWK)")
+    }
+
     @Test("Invalid times are rejected in every message", arguments: TimestampSamples.rejectedV2)
     func invalidTime(value: String) throws {
         let messages = try messages()
