@@ -8,7 +8,8 @@ enum NewProposeRules {
     static let maxCounterparties = 64
 
     /// Checks everything but the signature, and returns the messages to verify signatures with.
-    /// All keys must belong to the suite of `signatureVersion`, so a propose never mixes suites.
+    /// All keys must belong to one suite that signs the layout of `signatureVersion`, so a propose
+    /// never mixes suites.
     /// - Parameter signedProposeId: The propose ID as the creator signed it. Only v1 signs the text;
     ///   v2 only checks its form.
     static func check(
@@ -20,7 +21,7 @@ enum NewProposeRules {
         counterpartyPublicKeys: [String],
         createdAt: String
     ) throws -> any SignedMessages {
-        guard let suite = SignatureSuite(signatureVersion: signatureVersion) else {
+        guard let layout = MessageLayout(rawValue: signatureVersion) else {
             throw Abort(.badRequest, reason: "Unsupported signatureVersion \(signatureVersion)")
         }
         guard !counterpartyPublicKeys.isEmpty else {
@@ -33,8 +34,9 @@ enum NewProposeRules {
             throw Abort(.badRequest, reason: "counterpartyPublicKeys must not contain duplicates")
         }
 
-        switch suite {
-        case .p256V1:
+        switch layout {
+        case .v1:
+            let suite = SignatureSuite.p256V1
             guard suite.isValidForNewPropose(publicKey: creatorPublicKey) else {
                 throw Abort(.badRequest, reason: "Invalid creator public key (expected P-256 JWK)")
             }
@@ -51,7 +53,7 @@ enum NewProposeRules {
                 counterpartyPublicKeys: counterpartyPublicKeys,
                 createdAt: createdAt
             )
-        case .mldsa65V1:
+        case .v2:
             // UUID(uuidString:) is not strict on macOS: it ignores everything after a NUL.
             guard signedProposeId.utf8.count == 36 else {
                 throw Abort(.badRequest, reason: "Invalid proposeId format")

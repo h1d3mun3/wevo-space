@@ -1,6 +1,14 @@
 import Crypto
 import Foundation
 
+/// The layout of the signed messages of a propose, named by its `signatureVersion`.
+enum MessageLayout: Int {
+    /// `SignedMessageV1`, for `p256-v1` only.
+    case v1 = 1
+    /// `SignedMessageV2`, which every later suite shares.
+    case v2 = 2
+}
+
 /// The signature algorithm family of a public key (see Decision 0006).
 enum SignatureSuite: String, CaseIterable {
     case p256V1 = "p256-v1"
@@ -39,17 +47,12 @@ enum SignatureSuite: String, CaseIterable {
         }
     }
 
-    /// The message layout that goes with the suite. Each version belongs to one suite only.
-    var signatureVersion: Int {
+    /// The message layout that the suite signs. A layout does not tell the suite: only a key does.
+    var layout: MessageLayout {
         switch self {
-        case .p256V1: 1
-        case .mldsa65V1: 2
+        case .p256V1: .v1
+        case .mldsa65V1: .v2
         }
-    }
-
-    init?(signatureVersion: Int) {
-        guard let suite = Self.allCases.first(where: { $0.signatureVersion == signatureVersion }) else { return nil }
-        self = suite
     }
 
     var verifier: any SignatureVerifier {

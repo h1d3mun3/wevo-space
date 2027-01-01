@@ -33,8 +33,8 @@ struct SignedMessageV1: SignedMessages {
 extension Propose {
     /// The messages of this stored propose, whose counterparties must be loaded.
     func signedMessages() throws -> any SignedMessages {
-        switch SignatureSuite(signatureVersion: signatureVersion) {
-        case .p256V1:
+        switch MessageLayout(rawValue: signatureVersion) {
+        case .v1:
             SignedMessageV1(
                 proposeId: try requireID().uuidString,
                 contentHash: contentHash,
@@ -42,7 +42,7 @@ extension Propose {
                 counterpartyPublicKeys: counterparties.map(\.publicKey),
                 createdAt: createdAt
             )
-        case .mldsa65V1:
+        case .v2:
             try SignedMessageV2(
                 proposeId: try requireID(),
                 contentHash: contentHash,
